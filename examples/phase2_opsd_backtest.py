@@ -89,6 +89,100 @@ def _score_holdout(actual, predicted):
     }
 
 
+def _score_interval_coverage(actual, forecast_points, *, nominal_coverage: float):
+    """Measure precomputed forecast-band coverage on an untouched holdout.
+
+    This is an evaluation diagnostic only. Holdout actuals are never used to
+    select the model or construct the forecast bounds.
+    """
+    actual_values = tuple(float(value) for value in actual)
+    points = tuple(forecast_points)
+    if not actual_values or len(actual_values) != len(points):
+        raise ValueError("interval actuals and forecast points must have equal non-empty lengths")
+    if isinstance(nominal_coverage, bool) or not math.isfinite(float(nominal_coverage)):
+        raise ValueError("nominal_coverage must be a finite number between zero and one")
+    nominal = float(nominal_coverage)
+    if not 0.0 < nominal < 1.0:
+        raise ValueError("nominal_coverage must be between zero and one")
+    if any(not math.isfinite(value) for value in actual_values):
+        raise ValueError("interval actuals must be finite")
+
+    lower_bounds = []
+    upper_bounds = []
+    for index, point in enumerate(points):
+        try:
+            lower = float(point.lower_bound)
+            predicted = float(point.predicted_value)
+            upper = float(point.upper_bound)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise ValueError(f"forecast point {index} must expose numeric interval bounds") from exc
+        if not all(math.isfinite(value) for value in (lower, predicted, upper)):
+            raise ValueError(f"forecast point {index} bounds and prediction must be finite")
+        if lower > predicted or predicted > upper:
+            raise ValueError(f"forecast point {index} bounds must contain its prediction")
+        lower_bounds.append(lower)
+        upper_bounds.append(upper)
+
+    below_lower = [
+        truth < lower for truth, lower in zip(actual_values, lower_bounds)
+    ]
+    above_upper = [
+        truth > upper for truth, upper in zip(actual_values, upper_bounds)
+    ]
+    covered = [
+        not below and not above
+        for below, above in zip(below_lower, above_upper)
+    ]
+    sample_count = len(actual_values)
+    covered_count = sum(covered)
+    coverage_percent = covered_count / sample_count * 100.0
+
+    # Keep lead-time diagnostics useful for both short and 168-hour horizons.
+    # Empty buckets are omitted; the final bucket ends at the requested horizon.
+    bucket_reports = []
+    bucket_start = 1
+    for bucket_end in (24, 72, sample_count):
+        end = min(bucket_end, sample_count)
+        if bucket_start > end:
+            continue
+        start_index = bucket_start - 1
+        end_index = end
+        bucket_covered = sum(covered[start_index:end_index])
+        bucket_samples = end_index - start_index
+        bucket_reports.append({
+            "lead_start_hour": bucket_start,
+            "lead_end_hour": end,
+            "samples": bucket_samples,
+            "covered_samples": bucket_covered,
+            "coverage_percent": bucket_covered / bucket_samples * 100.0,
+            "below_lower_bound_count": sum(below_lower[start_index:end_index]),
+            "above_upper_bound_count": sum(above_upper[start_index:end_index]),
+            "mean_interval_width": sum(
+                upper_bounds[index] - lower_bounds[index]
+                for index in range(start_index, end_index)
+            ) / bucket_samples,
+        })
+        bucket_start = end + 1
+
+    return {
+        "method": "empirical_coverage_of_precomputed_bounds_on_untouched_holdout",
+        "holdout_actuals_used_for_model_selection": False,
+        "holdout_actuals_used_for_interval_construction": False,
+        "nominal_coverage_level": nominal,
+        "nominal_coverage_percent": nominal * 100.0,
+        "samples": sample_count,
+        "covered_samples": covered_count,
+        "coverage_percent": coverage_percent,
+        "coverage_gap_percentage_points": coverage_percent - nominal * 100.0,
+        "below_lower_bound_count": sum(below_lower),
+        "above_upper_bound_count": sum(above_upper),
+        "mean_interval_width": sum(
+            upper - lower for lower, upper in zip(lower_bounds, upper_bounds)
+        ) / sample_count,
+        "lead_time_buckets": bucket_reports,
+    }
+
+
 def _canonical_prediction_report(
     dataset,
     forecast_horizon: int,
@@ -250,6 +344,11 @@ def _canonical_prediction_report(
         predicted_holdout = tuple(point.predicted_value for point in result.points)
         if tuple(point.timestamp for point in result.points) != holdout_timestamps:
             raise RuntimeError("canonical forecast targets do not match the final chronological holdout")
+        interval_diagnostics = _score_interval_coverage(
+            holdout_history[signal_id],
+            result.points,
+            nominal_coverage=result.confidence_level,
+        )
 
         # Generate every candidate forecast from the same pre-holdout history.
         # Actual holdout values are passed only to the scoring function below.
@@ -336,6 +435,7 @@ def _canonical_prediction_report(
                 ],
             },
             "holdout_metrics": selected_holdout_metrics,
+            "holdout_interval_diagnostics": interval_diagnostics,
             "holdout_candidate_evaluations": {
                 "method": (
                     "all registered candidates forecast from the same pre-holdout history; "
@@ -552,6 +652,7 @@ def _canonical_seasonal_holdout_report(
                 "selected_model": signal["selected_model"],
                 "selection_backtest": signal["selection_backtest"],
                 "holdout_metrics": signal["holdout_metrics"],
+                "holdout_interval_diagnostics": signal["holdout_interval_diagnostics"],
                 "candidate_models": [
                     {
                         "model_id": item["model_id"],
