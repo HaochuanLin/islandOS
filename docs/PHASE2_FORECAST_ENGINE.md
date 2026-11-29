@@ -97,7 +97,7 @@ This is a data contract only: it does not choose equipment schedules, optimize c
 
 ## Uncertainty and interpretation
 
-The displayed bounds are a simple empirical planning band: forecast ± the 90th percentile of absolute errors from the chronological holdout. They are not a calibrated probabilistic prediction interval and do not guarantee coverage. Forecast errors may grow with horizon, especially under recursive autoregression; the current band does not model horizon-dependent uncertainty.
+The displayed bounds are a descriptive empirical planning band: forecast ± a finite-sample 90th-percentile absolute-error radius from the selected model's rolling-origin replay. The replay residuals also participate in candidate selection, so this is not independent conformal calibration and does not guarantee coverage. The OPSD evaluator now reports `holdout_interval_diagnostics` against the untouched final chronological holdout and each seasonal holdout. It records observed coverage, the gap from the nominal level, lower/upper misses, mean width, and lead-time buckets (1–24, 25–72, and 73+ hours where present). Holdout actuals are used only after the forecast and bounds are fixed. These measurements are independent holdout diagnostics, not proof that the band is calibrated or probabilistic. Forecast errors may grow with horizon; inspect the lead-time buckets rather than assuming a constant-width band is adequate.
 
 A model winning on one supplied history is not proof of future skill. Evaluation must use representative data, compare against baselines, inspect seasonal and stress periods, and repeat across multiple chronological windows. Synthetic data validates software behavior only.
 
@@ -113,7 +113,7 @@ A model winning on one supplied history is not proof of future skill. Evaluation
 ## Next engineering gates
 
 1. Complete and inspect the AT / DE_LU OPSD reports with repeated meteorological-season holdouts; verify source digests, training-prefix digests, common candidate accounting, and non-overlap with the final holdout.
-2. Measure empirical-band coverage and residual growth by horizon on holdouts that were not used for candidate selection. Keep the current bands descriptive until an independent calibration method is implemented and tested.
+2. Review `holdout_interval_diagnostics` across the final and seasonal holdouts, including lead-time coverage, interval width, and directional misses. Keep the current bands descriptive until a separate calibration split/method is implemented and tested; do not promote empirical holdout coverage into a probabilistic guarantee.
 3. Review MAE, RMSE, signed bias, and candidate stability by signal, season, and horizon before considering any model-promotion policy. Do not use one annual aggregate score as a substitute for seasonal evidence.
 4. Add exogenous covariates only where timestamp alignment and availability-at-decision-time are proven.
 5. In the subsequent integration phase, add a typed adapter from `PlanningForecast` to the physical evaluator, then compare forecast-driven decisions against a transparent baseline without weakening service constraints.
