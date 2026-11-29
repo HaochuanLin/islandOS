@@ -97,6 +97,8 @@ Running the CLI on a real downloaded OPSD file is still required before claiming
 
 ## Automated two-region evidence workflow
 
+The verified 2026-11-28 AT / DE_LU run, exact source and history digests, final-holdout metrics, seasonal stability observations, and artifact checks are recorded in [PHASE2_OPSD_EVIDENCE_2026-11-28.md](PHASE2_OPSD_EVIDENCE_2026-11-28.md). Those artifacts predate the subsequent independent interval-coverage diagnostic and must not be treated as evidence for that newer field.
+
 The GitHub Actions workflow `.github/workflows/opsd-public-data-backtest.yml`
 runs separate jobs for `AT` and `DE_LU`. Each job downloads the official
 OPSD 2020-10-06 CSV and independently selects the longest complete contiguous
