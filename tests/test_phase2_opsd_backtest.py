@@ -10,6 +10,7 @@ from examples.phase2_opsd_backtest import (
     _canonicalize_opsd_history,
     _prefix_opsd_dataset,
     _score_holdout,
+    _score_interval_coverage,
     _seasonal_holdout_windows,
     build_parser,
 )
@@ -83,6 +84,67 @@ def test_holdout_metrics_handle_zero_denominator_without_inventing_wape():
     assert metrics["wape_percent"] is None
 
 
+def test_interval_coverage_reports_overall_and_lead_time_buckets():
+    points = [
+        SimpleNamespace(lower_bound=0.0, predicted_value=1.0, upper_bound=2.0)
+        for _ in range(30)
+    ]
+    actual = [1.0] * 30
+    actual[0] = 3.0
+    actual[24] = -1.0
+
+    report = _score_interval_coverage(actual, points, nominal_coverage=0.90)
+
+    assert report["method"] == "empirical_coverage_of_precomputed_bounds_on_untouched_holdout"
+    assert report["holdout_actuals_used_for_model_selection"] is False
+    assert report["holdout_actuals_used_for_interval_construction"] is False
+    assert report["nominal_coverage_percent"] == 90.0
+    assert report["samples"] == 30
+    assert report["covered_samples"] == 28
+    assert report["coverage_percent"] == pytest.approx(28 / 30 * 100)
+    assert report["coverage_gap_percentage_points"] == pytest.approx(28 / 30 * 100 - 90)
+    assert report["below_lower_bound_count"] == 1
+    assert report["above_upper_bound_count"] == 1
+    assert report["mean_interval_width"] == pytest.approx(2.0)
+    assert report["lead_time_buckets"] == [
+        {
+            "lead_start_hour": 1,
+            "lead_end_hour": 24,
+            "samples": 24,
+            "covered_samples": 23,
+            "coverage_percent": pytest.approx(23 / 24 * 100),
+            "below_lower_bound_count": 0,
+            "above_upper_bound_count": 1,
+            "mean_interval_width": pytest.approx(2.0),
+        },
+        {
+            "lead_start_hour": 25,
+            "lead_end_hour": 30,
+            "samples": 6,
+            "covered_samples": 5,
+            "coverage_percent": pytest.approx(5 / 6 * 100),
+            "below_lower_bound_count": 1,
+            "above_upper_bound_count": 0,
+            "mean_interval_width": pytest.approx(2.0),
+        },
+    ]
+
+
+def test_interval_coverage_rejects_misaligned_or_invalid_bounds():
+    with pytest.raises(ValueError, match="equal non-empty lengths"):
+        _score_interval_coverage(
+            (1.0, 2.0),
+            (SimpleNamespace(lower_bound=0.0, predicted_value=1.0, upper_bound=2.0),),
+            nominal_coverage=0.90,
+        )
+    with pytest.raises(ValueError, match="bounds must contain"):
+        _score_interval_coverage(
+            (1.0,),
+            (SimpleNamespace(lower_bound=2.0, predicted_value=1.0, upper_bound=3.0),),
+            nominal_coverage=0.90,
+        )
+
+
 def test_public_history_is_evaluated_by_the_canonical_prediction_engine():
     report = _canonical_prediction_report(
         _dataset(),
@@ -127,6 +189,12 @@ def test_public_history_is_evaluated_by_the_canonical_prediction_engine():
         assert selection["mae"] == pytest.approx(selected_rolling["mae"])
         assert signal["holdout_metrics"]["samples"] == 6
         assert signal["holdout_metrics"]["mae"] >= 0
+        interval_diagnostics = signal["holdout_interval_diagnostics"]
+        assert interval_diagnostics["samples"] == 6
+        assert interval_diagnostics["nominal_coverage_percent"] == 90.0
+        assert sum(
+            bucket["samples"] for bucket in interval_diagnostics["lead_time_buckets"]
+        ) == 6
         assert len(signal["forecast_points"]) == 6
 
         holdout_comparison = signal["holdout_candidate_evaluations"]
@@ -209,6 +277,10 @@ def test_final_holdout_values_cannot_change_model_selection_or_forecast():
         == original_load["rolling_origin_candidate_evaluations"]
     )
     assert changed_load["forecast_points"] == original_load["forecast_points"]
+    assert (
+        changed_load["holdout_interval_diagnostics"]
+        != original_load["holdout_interval_diagnostics"]
+    )
     assert changed_load["holdout_metrics"] != original_load["holdout_metrics"]
 
     original_candidates = {
@@ -394,6 +466,8 @@ def test_seasonal_holdout_report_uses_only_pre_window_history_and_scores_all_can
             assert signal["selection_backtest"]["horizon_hours"] == 24
             assert signal["selection_backtest"]["folds"] <= 2
             assert signal["holdout_metrics"]["samples"] == 24
+            assert signal["holdout_interval_diagnostics"]["samples"] == 24
+            assert signal["holdout_interval_diagnostics"]["nominal_coverage_percent"] == 90.0
             selected = [
                 item for item in signal["candidate_models"]
                 if item["model_id"] == signal["selected_model"]
