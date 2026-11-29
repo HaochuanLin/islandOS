@@ -106,28 +106,24 @@ def test_interval_coverage_reports_overall_and_lead_time_buckets():
     assert report["below_lower_bound_count"] == 1
     assert report["above_upper_bound_count"] == 1
     assert report["mean_interval_width"] == pytest.approx(2.0)
-    assert report["lead_time_buckets"] == [
-        {
-            "lead_start_hour": 1,
-            "lead_end_hour": 24,
-            "samples": 24,
-            "covered_samples": 23,
-            "coverage_percent": pytest.approx(23 / 24 * 100),
-            "below_lower_bound_count": 0,
-            "above_upper_bound_count": 1,
-            "mean_interval_width": pytest.approx(2.0),
-        },
-        {
-            "lead_start_hour": 25,
-            "lead_end_hour": 30,
-            "samples": 6,
-            "covered_samples": 5,
-            "coverage_percent": pytest.approx(5 / 6 * 100),
-            "below_lower_bound_count": 1,
-            "above_upper_bound_count": 0,
-            "mean_interval_width": pytest.approx(2.0),
-        },
-    ]
+    buckets = report["lead_time_buckets"]
+    assert len(buckets) == 2
+    assert buckets[0]["lead_start_hour"] == 1
+    assert buckets[0]["lead_end_hour"] == 24
+    assert buckets[0]["samples"] == 24
+    assert buckets[0]["covered_samples"] == 23
+    assert buckets[0]["coverage_percent"] == pytest.approx(23 / 24 * 100)
+    assert buckets[0]["below_lower_bound_count"] == 0
+    assert buckets[0]["above_upper_bound_count"] == 1
+    assert buckets[0]["mean_interval_width"] == pytest.approx(2.0)
+    assert buckets[1]["lead_start_hour"] == 25
+    assert buckets[1]["lead_end_hour"] == 30
+    assert buckets[1]["samples"] == 6
+    assert buckets[1]["covered_samples"] == 5
+    assert buckets[1]["coverage_percent"] == pytest.approx(5 / 6 * 100)
+    assert buckets[1]["below_lower_bound_count"] == 1
+    assert buckets[1]["above_upper_bound_count"] == 0
+    assert buckets[1]["mean_interval_width"] == pytest.approx(2.0)
 
 
 def test_interval_coverage_rejects_misaligned_or_invalid_bounds():
