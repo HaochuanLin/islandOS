@@ -6,7 +6,10 @@ from islandos_core.forecast_service import ForecastBundleRequest, ForecastServic
 from islandos_core.prediction_engine import ForecastRequest, PredictionEngine, SignalObservation
 
 
-def make_signal(signal_id, unit, values, *, start=None, non_negative=True):
+def make_signal(
+    signal_id, unit, values, *, start=None, non_negative=True,
+    data_provenance="unspecified",
+):
     start = start or datetime(2026, 1, 1, tzinfo=timezone.utc)
     history = tuple(
         SignalObservation(start + timedelta(hours=index), float(value))
@@ -19,6 +22,7 @@ def make_signal(signal_id, unit, values, *, start=None, non_negative=True):
     return ForecastRequest(
         signal_id=signal_id, unit=unit, history=history,
         target_timestamps=targets, non_negative=non_negative,
+        data_provenance=data_provenance,
     )
 
 
@@ -39,6 +43,19 @@ def test_forecast_service_returns_aligned_reproducible_multi_signal_bundle():
     assert len(first.bundle_sha256) == 64
     assert first.bundle_sha256 == second.bundle_sha256
     assert "independently" in first.limitations[0]
+    assert all(result.data_provenance == "unspecified" for result in first.forecasts.values())
+
+    public = service.forecast_bundle(ForecastBundleRequest((
+        make_signal("site_load", "kW", values, data_provenance="public_historical"),
+        make_signal("pv_generation", "kW", values, data_provenance="public_historical"),
+        make_signal(
+            "grid_tariff", "USD/kWh",
+            [0.1 + (index % 24) / 100 for index in range(96)],
+            data_provenance="public_historical",
+        ),
+    )), initial_history=48, backtest_horizon=24)
+    assert all(result.data_provenance == "public_historical" for result in public.forecasts.values())
+    assert public.bundle_sha256 != first.bundle_sha256
 
 
 def test_forecast_bundle_rejects_misaligned_history_or_target_grid():
