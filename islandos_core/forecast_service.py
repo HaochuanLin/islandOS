@@ -100,6 +100,7 @@ class ForecastService:
                     "unit": units[signal_id],
                     "model_id": result.model_id,
                     "model_version": result.model_version,
+                    "data_provenance": result.data_provenance,
                     "input_history_sha256": result.input_history_sha256,
                     "confidence_level": result.confidence_level,
                     "points": [
