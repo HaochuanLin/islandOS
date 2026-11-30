@@ -378,6 +378,7 @@ jobs:
               previous_season_end = end
               assert set(seasonal_window["signals"]) == {"load", "solar", "wind", "price"}
               for seasonal_signal in seasonal_window["signals"].values():
+                  assert seasonal_signal["data_provenance"] == "public_historical"
                   assert seasonal_signal["selection_backtest"]["horizon_hours"] == 168
                   assert seasonal_signal["selection_backtest"]["folds"] <= 12
                   metrics = seasonal_signal["holdout_metrics"]
@@ -426,6 +427,7 @@ jobs:
                   assert all(len(model["folds"]) == 4 for model in models.values())
 
               canonical_signal = canonical[signal]
+              assert canonical_signal["data_provenance"] == "public_historical"
               holdout = canonical_signal["holdout_metrics"]
               assert holdout["samples"] == 168
               validate_interval_diagnostics(
@@ -552,6 +554,7 @@ jobs:
               f"- Selected history SHA-256: {report['data_provenance']['history_sha256']}",
               "- Site telemetry: false",
               "- Synthetic: false",
+              "- Forecast signal provenance: public_historical",
               "- Customer savings claimed: false",
               "",
               "## Canonical final 168-hour holdout",
