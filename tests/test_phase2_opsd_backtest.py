@@ -166,6 +166,7 @@ def test_public_history_is_evaluated_by_the_canonical_prediction_engine():
     }
     assert set(report["signals"]) == {"load", "solar", "wind", "price"}
     for signal in report["signals"].values():
+        assert signal["data_provenance"] == "public_historical"
         assert signal["selected_model"]
         assert len(signal["input_history_sha256"]) == 64
         selection = signal["selection_backtest"]
@@ -459,6 +460,7 @@ def test_seasonal_holdout_report_uses_only_pre_window_history_and_scores_all_can
         assert set(window["signals"]) == {"load", "solar", "wind", "price"}
 
         for signal in window["signals"].values():
+            assert signal["data_provenance"] == "public_historical"
             assert signal["selection_backtest"]["horizon_hours"] == 24
             assert signal["selection_backtest"]["folds"] <= 2
             assert signal["holdout_metrics"]["samples"] == 24
