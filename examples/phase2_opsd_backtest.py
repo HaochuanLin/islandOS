@@ -231,6 +231,9 @@ def _canonical_prediction_report(
         training_history,
         canonical_units,
         forecast_horizon,
+        data_provenance={
+            signal_id: "public_historical" for signal_id in canonical_history
+        },
         engine=engine,
         backtest_horizon=forecast_horizon,
         season_length=24,
@@ -361,6 +364,7 @@ def _canonical_prediction_report(
             ),
             target_timestamps=holdout_timestamps,
             non_negative=spec.non_negative,
+            data_provenance="public_historical",
         )
         holdout_candidate_models = []
         holdout_candidate_exclusions = {}
@@ -408,6 +412,7 @@ def _canonical_prediction_report(
             "canonical_signal_id": signal_id,
             "input_history_sha256": result.input_history_sha256,
             "unit": result.unit,
+            "data_provenance": result.data_provenance,
             "selected_model": result.model_id,
             "selected_model_version": result.model_version,
             "selection_backtest": {
@@ -649,6 +654,7 @@ def _canonical_seasonal_holdout_report(
             comparison = signal["holdout_candidate_evaluations"]
             signal_reports[source_signal] = {
                 "canonical_signal_id": signal["canonical_signal_id"],
+                "data_provenance": signal["data_provenance"],
                 "selected_model": signal["selected_model"],
                 "selection_backtest": signal["selection_backtest"],
                 "holdout_metrics": signal["holdout_metrics"],
