@@ -14,6 +14,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .forecast_service import ForecastBundleRequest, ForecastBundleResult, ForecastService
+from .prediction_engine import FORECAST_DATA_PROVENANCE_CLASSES
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class PlanningForecast:
     units: Mapping[str, str]
     model_ids: Mapping[str, str]
     history_digests: Mapping[str, str]
+    data_provenance: Mapping[str, str]
     limitations: tuple[str, ...]
 
 
@@ -72,6 +74,7 @@ def to_planning_forecast(
     units: dict[str, str] = {}
     models: dict[str, str] = {}
     digests: dict[str, str] = {}
+    provenance: dict[str, str] = {}
 
     for signal_id, expected_unit in required_units.items():
         forecast = result.forecasts.get(signal_id)
@@ -85,6 +88,13 @@ def to_planning_forecast(
             raise ValueError(f"forecast horizon length mismatch for {signal_id}")
         if not isinstance(forecast.model_id, str) or not forecast.model_id.strip():
             raise ValueError(f"forecast model ID is missing for {signal_id}")
+        source_class = forecast.data_provenance
+        if (
+            not isinstance(source_class, str)
+            or source_class not in FORECAST_DATA_PROVENANCE_CLASSES
+        ):
+            raise ValueError(f"invalid data provenance class for {signal_id}")
+        provenance[signal_id] = source_class
         digest = forecast.input_history_sha256
         if not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
             raise ValueError(f"invalid input history digest for {signal_id}")
@@ -127,6 +137,7 @@ def to_planning_forecast(
         units=MappingProxyType(units),
         model_ids=MappingProxyType(models),
         history_digests=MappingProxyType(digests),
+        data_provenance=MappingProxyType(provenance),
         limitations=tuple(result.limitations),
     )
 
