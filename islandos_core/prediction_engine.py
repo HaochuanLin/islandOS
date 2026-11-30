@@ -16,6 +16,14 @@ from numbers import Real
 from typing import Protocol, Sequence
 
 
+FORECAST_DATA_PROVENANCE_CLASSES = frozenset({
+    "synthetic_demo",
+    "public_historical",
+    "measured_site",
+    "unspecified",
+})
+
+
 @dataclass(frozen=True)
 class SignalObservation:
     timestamp: datetime
@@ -39,6 +47,7 @@ class ForecastRequest:
     history: tuple[SignalObservation, ...]
     target_timestamps: tuple[datetime, ...]
     non_negative: bool = True
+    data_provenance: str = "unspecified"
 
     def __post_init__(self) -> None:
         if not isinstance(self.signal_id, str) or not self.signal_id.strip():
@@ -47,6 +56,12 @@ class ForecastRequest:
             raise ValueError("unit is required")
         if not isinstance(self.non_negative, bool):
             raise ValueError("non_negative must be a boolean")
+        if (
+            not isinstance(self.data_provenance, str)
+            or self.data_provenance not in FORECAST_DATA_PROVENANCE_CLASSES
+        ):
+            allowed = ", ".join(sorted(FORECAST_DATA_PROVENANCE_CLASSES))
+            raise ValueError(f"data_provenance must be one of: {allowed}")
         if len(self.history) < 3:
             raise ValueError("at least three historical observations are required")
         if not self.target_timestamps:
@@ -304,6 +319,7 @@ class PredictionResult:
     backtest: CandidateMetrics
     points: tuple[ForecastPoint, ...]
     limitations: tuple[str, ...]
+    data_provenance: str = "unspecified"
 
 
 def _validate_predictions(values: Sequence[float], horizon: int, *, non_negative: bool) -> list[float]:
@@ -343,6 +359,7 @@ def _history_digest(request: ForecastRequest) -> str:
         "signal_id": request.signal_id,
         "unit": request.unit,
         "non_negative": request.non_negative,
+        "data_provenance": request.data_provenance,
         "history": [
             {"timestamp_utc": item.timestamp.astimezone(timezone.utc).isoformat(), "value": float(item.value)}
             for item in request.history
@@ -705,4 +722,5 @@ class PredictionEngine:
                 "Backtest skill on supplied history does not establish future accuracy or site-wide operational suitability.",
                 "Forecasts are decision-support inputs and do not issue equipment commands.",
             ),
+            data_provenance=request.data_provenance,
         )
