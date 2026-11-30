@@ -60,6 +60,7 @@ The canonical contract is implemented by
 - Read-only point-value, lower-bound, and upper-bound mappings.
 - Explicit units and selected model IDs for each required signal.
 - A bundle digest and per-signal input-history digests.
+- An explicit per-signal data provenance class.
 - Limitations inherited from the forecast service.
 
 The adapter rejects missing required signals, unit mismatches, unequal
@@ -67,6 +68,15 @@ horizons, misaligned or non-hourly timestamps, malformed provenance digests,
 non-finite values, and bounds that do not contain the point forecast. The
 caller supplies the exact signal allow-list and expected units; extra signals
 are not silently promoted into a planning request.
+
+Each forecast also carries one explicit data provenance class: `synthetic_demo`,
+`public_historical`, `measured_site`, or `unspecified`. The default is
+`unspecified`; the engine never infers measured-site status from an upload,
+filename, or realistic-looking values. The OPSD evaluator explicitly marks its
+regional history `public_historical`, and the synthetic optimizer demo explicitly
+marks its fixtures `synthetic_demo`. `PlanningForecast` preserves this class per
+signal alongside the history digest, so a later optimizer adapter can retain the
+evidence boundary without guessing.
 
 `islandos_core/forecast_optimizer_adapter.py` currently consumes the older
 `ForecastBundle` type. It does not yet accept `PlanningForecast`, and there
