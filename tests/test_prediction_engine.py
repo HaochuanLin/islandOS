@@ -23,7 +23,10 @@ class InvalidCandidate:
         return [float("nan")] * horizon
 
 
-def make_request(values, *, non_negative=True, signal_id="site_load", unit="kW"):
+def make_request(
+    values, *, non_negative=True, signal_id="site_load", unit="kW",
+    data_provenance="unspecified",
+):
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     history = tuple(
         SignalObservation(start + timedelta(hours=index), value)
@@ -33,7 +36,10 @@ def make_request(values, *, non_negative=True, signal_id="site_load", unit="kW")
         start + timedelta(hours=len(values) + index)
         for index in range(4)
     )
-    return ForecastRequest(signal_id, unit, history, targets, non_negative=non_negative)
+    return ForecastRequest(
+        signal_id, unit, history, targets,
+        non_negative=non_negative, data_provenance=data_provenance,
+    )
 
 
 class MutatingCandidate:
@@ -60,6 +66,27 @@ class TestPredictionEngine(unittest.TestCase):
             PersistenceCandidate().predict([1.0, 2.5, 3.0], 4, season_length=24),
             [3.0, 3.0, 3.0, 3.0],
         )
+
+    def test_forecast_provenance_is_validated_and_bound_into_history_digest(self):
+        values = [10.0 + float(index % 24) for index in range(96)]
+        engine = PredictionEngine()
+        measured = engine.forecast(
+            make_request(values, data_provenance="measured_site"),
+            initial_history=48,
+            backtest_horizon=24,
+        )
+        public = engine.forecast(
+            make_request(values, data_provenance="public_historical"),
+            initial_history=48,
+            backtest_horizon=24,
+        )
+
+        self.assertEqual(measured.data_provenance, "measured_site")
+        self.assertEqual(public.data_provenance, "public_historical")
+        self.assertNotEqual(measured.input_history_sha256, public.input_history_sha256)
+
+        with self.assertRaisesRegex(ValueError, "data_provenance"):
+            make_request(values, data_provenance="customer_upload")
 
     def test_predict_candidate_returns_only_history_based_target_forecast(self):
         request = make_request([1.0, 2.0, 3.0, 4.0])
