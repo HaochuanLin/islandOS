@@ -52,6 +52,23 @@ The final holdout can look well covered while seasonal windows expose substantia
 
 This is a material Phase 2 finding: the current empirical bands are not reliable enough to be treated as risk guarantees across seasons. A future optimizer must not interpret them as calibrated probabilities or use a nominal 90% label as an assurance of 90% coverage.
 
+## Lead-time coverage inside seasonal holdouts
+
+The lowest observed lead-time bucket coverage across the four seasonal windows for each region/signal is:
+
+| Region | Signal | Lowest seasonal bucket coverage | Season | Lead-time bucket |
+|---|---|---:|---|---|
+| AT | Load | 64.58% | Spring 2015 | 25–72 h |
+| AT | Solar | 75.00% | Winter 2016 | 1–24 h |
+| AT | Wind | 33.33% | Summer 2015 | 1–24 h |
+| AT | Price | 36.46% | Autumn 2015 | 73–168 h |
+| DE_LU | Load | 89.58% | Spring 2019 | 25–72 h |
+| DE_LU | Solar | 75.00% | Winter 2020 | 1–24 h |
+| DE_LU | Wind | 25.00% | Autumn 2019 | 25–72 h |
+| DE_LU | Price | 22.92% | Winter 2020 | 25–72 h |
+
+The weakest cases are not confined to the longest lead times: AT wind falls to 33.33% in the first 24 hours of its summer window, while DE_LU wind and price fall to 25.00% and 22.92% respectively in the 25–72 hour bucket. A single 168-hour aggregate therefore hides both seasonal and lead-specific risk. These values are descriptive empirical coverage on 24-, 48-, or 96-sample buckets, not stable probability estimates.
+
 ## Interval-score definition
 
 The OPSD report now adds a Winkler-style interval score:
@@ -77,7 +94,7 @@ These results are reproducible public-history engineering evidence, not a site v
 
 Next Phase 2 priorities:
 
-1. Inspect lead-time bucket coverage and score by signal/season; keep the interval reliability limitation explicit.
-2. Add a separate calibration split or a defensible rolling calibration protocol that does not reuse model-selection residuals, then evaluate it on untouched seasonal windows.
+1. Design a calibration split or rolling calibration protocol whose folds are disjoint from model-selection folds; preserve the final holdout as untouched.
+2. Evaluate any calibrated bands on the same seasonal and lead-time buckets, with coverage and interval score reported side by side.
 3. Test candidate stability and signed-bias drift by season before any promotion policy.
 4. Keep the planner contract strict on UTC hourly alignment, units, signal allow-list, provenance, bounds, and digests. Do not implement a forecast-driven closed loop or claim optimizer savings until the typed adapter and economic comparison are independently tested.
