@@ -8,7 +8,7 @@ issue device commands.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 from types import MappingProxyType
 from typing import Mapping
@@ -34,13 +34,20 @@ class PlanningForecast:
 
 
 def _utc_grid(result: ForecastBundleResult) -> tuple[datetime, ...]:
-    if not result.target_timestamps:
+    raw_grid = tuple(result.target_timestamps)
+    if not raw_grid:
         raise ValueError("forecast bundle horizon must not be empty")
-    grid = tuple(stamp.astimezone(timezone.utc) for stamp in result.target_timestamps)
-    if any(stamp.tzinfo is None or stamp.utcoffset() is None for stamp in result.target_timestamps):
+    if any(
+        not isinstance(stamp, datetime) or stamp.tzinfo is None or stamp.utcoffset() is None
+        for stamp in raw_grid
+    ):
         raise ValueError("forecast target timestamps must be timezone-aware")
-    if any(right <= left for left, right in zip(grid, grid[1:])):
-        raise ValueError("forecast target timestamps must be strictly increasing")
+    grid = tuple(stamp.astimezone(timezone.utc) for stamp in raw_grid)
+    if any(
+        right - left != timedelta(hours=1)
+        for left, right in zip(grid, grid[1:])
+    ):
+        raise ValueError("forecast target timestamps must be contiguous hourly instants")
     return grid
 
 
