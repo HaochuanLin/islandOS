@@ -627,6 +627,9 @@ body:has(.ios-hero) [data-testid="stSidebarNav"]::before {
   line-height: 1.35 !important;
   text-transform: uppercase;
   white-space: normal !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  hyphens: none !important;
   overflow: visible !important;
   text-overflow: clip !important;
 }
@@ -909,6 +912,11 @@ body:has(.ios-hero) [data-testid="stSidebarNav"]::before {
 @media (max-width: 1180px) {
   [data-testid="stMainBlockContainer"] {
     padding: 4rem 2.3rem 4.5rem !important;
+  }
+
+  [data-testid="stMetricLabel"] p {
+    font-size: 0.82rem !important;
+    letter-spacing: 0.035em !important;
   }
 
   .ios-brief {
