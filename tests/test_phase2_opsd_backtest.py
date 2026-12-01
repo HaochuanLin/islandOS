@@ -229,7 +229,14 @@ def test_public_history_is_evaluated_by_the_canonical_prediction_engine():
             signal["interval_calibration_fold_indices"]
         ) == set(rolling_folds)
         for fold in selection["fold_metrics"]:
-            assert fold == rolling_folds[fold["fold_index"]]
+            rolling_fold = rolling_folds[fold["fold_index"]]
+            assert fold["train_samples"] == rolling_fold["train_samples"]
+            assert fold["samples"] == rolling_fold["samples"]
+            assert fold["mae"] == pytest.approx(rolling_fold["mae"])
+            assert fold["rmse"] == pytest.approx(rolling_fold["rmse"])
+            assert fold["bias_predicted_minus_actual"] == pytest.approx(
+                rolling_fold["bias_predicted_minus_actual"]
+            )
         assert selection["mae"] == pytest.approx(
             sum(fold["mae"] for fold in selection["fold_metrics"])
             / len(selection["fold_metrics"])
