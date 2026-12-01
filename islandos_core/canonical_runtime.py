@@ -161,7 +161,9 @@ def to_planning_forecast(
         calibration_mode = forecast.interval_calibration_mode
         if (
             not isinstance(calibration_mode, str)
-            or calibration_mode not in {"disjoint_rolling_folds", "shared_selection_fallback"}
+            or calibration_mode not in {
+                "disjoint_rolling_folds", "shared_selection", "shared_selection_fallback"
+            }
         ):
             raise ValueError(f"forecast interval calibration mode is invalid for {signal_id}")
         confidence_level = forecast.confidence_level
@@ -184,7 +186,7 @@ def to_planning_forecast(
             fold.fold_index for fold in metrics.fold_metrics
         )
         calibration_indices = tuple(forecast.interval_calibration_fold_indices)
-        if not calibration_indices and calibration_mode == "shared_selection_fallback":
+        if not calibration_indices and calibration_mode in {"shared_selection", "shared_selection_fallback"}:
             calibration_indices = selection_indices
         for label, indices in (
             ("selection", selection_indices),
