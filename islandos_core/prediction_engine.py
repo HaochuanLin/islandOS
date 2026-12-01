@@ -402,8 +402,8 @@ def _partition_validation_folds(
 
     The final 20% of the deterministically sampled folds (at least two) are
     reserved for interval residuals. At least two earlier folds remain for
-    candidate selection. With fewer than four sampled folds, the caller must
-    use the explicitly labelled shared-fold fallback.
+    candidate selection. With fewer than four sampled folds, the helper returns
+    the shared_selection mode because a disjoint split is not supportable.
     """
     indices = tuple(fold_indices)
     if len(indices) >= 4:
