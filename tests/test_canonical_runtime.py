@@ -3,8 +3,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from islandos_core.canonical_runtime import CanonicalForecastRuntime, to_planning_forecast
-from islandos_core.forecast_service import ForecastBundleRequest
-from islandos_core.prediction_engine import ForecastRequest, SignalObservation
+from islandos_core.forecast_service import ForecastBundleRequest, ForecastService
+from islandos_core.prediction_engine import ForecastRequest, PredictionEngine, SignalObservation
 
 
 def _request(
@@ -21,6 +21,14 @@ def _request(
     return ForecastRequest(
         signal_id, unit, history, targets,
         data_provenance=data_provenance,
+    )
+
+
+def _disjoint_runtime():
+    return CanonicalForecastRuntime(
+        service=ForecastService(
+            engine=PredictionEngine(separate_interval_calibration=True)
+        )
     )
 
 
@@ -41,7 +49,7 @@ def test_canonical_runtime_returns_immutable_aligned_planning_arrays():
         "solar": "public_historical",
     }
     assert len(result.history_digests["solar"]) == 64
-    assert result.quality["load"].interval_calibration_mode == "shared_selection_fallback"
+    assert result.quality["load"].interval_calibration_mode == "shared_selection"
     assert (
         result.quality["load"].selection_fold_indices
         == result.quality["load"].calibration_fold_indices
@@ -59,7 +67,7 @@ def test_canonical_runtime_preserves_disjoint_forecast_quality_for_planners():
         _request("load", "kW", history_count=168),
         _request("solar", "kW", 2.0, history_count=168),
     ))
-    result = CanonicalForecastRuntime().prepare(
+    result = _disjoint_runtime().prepare(
         request,
         required_units={"load": "kW", "solar": "kW"},
         initial_history=72,
@@ -81,7 +89,7 @@ def test_canonical_runtime_preserves_disjoint_forecast_quality_for_planners():
 
 def test_canonical_planning_contract_rejects_overlapping_calibration_folds():
     request = ForecastBundleRequest((_request("load", "kW", history_count=168),))
-    result = CanonicalForecastRuntime()._service.forecast_bundle(
+    result = _disjoint_runtime()._service.forecast_bundle(
         request, initial_history=72, backtest_horizon=12
     )
     forecast = result.forecasts["load"]
