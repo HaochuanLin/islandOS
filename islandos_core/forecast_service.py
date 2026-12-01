@@ -103,6 +103,30 @@ class ForecastService:
                     "data_provenance": result.data_provenance,
                     "input_history_sha256": result.input_history_sha256,
                     "confidence_level": result.confidence_level,
+                    "interval_method": result.interval_method,
+                    "interval_calibration_mode": result.interval_calibration_mode,
+                    "interval_calibration_samples": result.interval_calibration_samples,
+                    "interval_selection_fold_indices": list(result.interval_selection_fold_indices),
+                    "interval_calibration_fold_indices": list(result.interval_calibration_fold_indices),
+                    "backtest": {
+                        "folds": result.backtest.folds,
+                        "samples": result.backtest.samples,
+                        "mae": result.backtest.mae,
+                        "rmse": result.backtest.rmse,
+                        "wape_percent": result.backtest.wape_percent,
+                        "bias_predicted_minus_actual": result.backtest.bias_predicted_minus_actual,
+                        "fold_metrics": [
+                            {
+                                "fold_index": fold.fold_index,
+                                "train_samples": fold.train_samples,
+                                "samples": fold.samples,
+                                "mae": fold.mae,
+                                "rmse": fold.rmse,
+                                "bias_predicted_minus_actual": fold.bias_predicted_minus_actual,
+                            }
+                            for fold in result.backtest.fold_metrics
+                        ],
+                    },
                     "points": [
                         {
                             "timestamp_utc": point.timestamp.astimezone(timezone.utc).isoformat(),

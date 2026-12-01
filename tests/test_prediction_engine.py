@@ -217,7 +217,12 @@ class TestPredictionEngine(unittest.TestCase):
             confidence_level=0.90,
         )
         self.assertIn("not independently calibrated", result.interval_method)
-        self.assertTrue(any("reuse the same rolling-origin replay" in item for item in result.limitations))
+        self.assertEqual(result.interval_calibration_mode, "shared_selection_fallback")
+        self.assertEqual(
+            result.interval_selection_fold_indices,
+            result.interval_calibration_fold_indices,
+        )
+        self.assertTrue(any("Fewer than four complete folds" in item for item in result.limitations))
 
     def test_irregular_history_rejected(self):
         start = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -392,7 +397,7 @@ class TestPredictionEngine(unittest.TestCase):
         self.assertEqual(candidate.training_lengths[-1], len(values))
         self.assertEqual(len(forecast.points), 4)
 
-    def test_forecast_bounds_selection_and_residual_replay_to_the_same_folds(self):
+    def test_forecast_uses_disjoint_selection_and_calibration_folds(self):
         engine = PredictionEngine()
         request = make_request([float(value) for value in range(20)])
 
@@ -402,21 +407,56 @@ class TestPredictionEngine(unittest.TestCase):
             backtest_horizon=2,
             max_backtest_folds=4,
         )
+        self.assertEqual(bounded.interval_calibration_mode, "disjoint_rolling_folds")
+        self.assertEqual(bounded.interval_selection_fold_indices, (1, 3))
+        self.assertEqual(bounded.interval_calibration_fold_indices, (5, 8))
+        self.assertTrue(
+            set(bounded.interval_selection_fold_indices).isdisjoint(
+                bounded.interval_calibration_fold_indices
+            )
+        )
         self.assertEqual(
             [fold.fold_index for fold in bounded.backtest.fold_metrics],
-            [1, 3, 5, 8],
+            [1, 3],
         )
-        self.assertEqual(bounded.backtest.folds, 4)
-        self.assertEqual(bounded.backtest.samples, 8)
-        self.assertEqual(bounded.interval_calibration_samples, 8)
+        self.assertEqual(bounded.backtest.folds, 2)
+        self.assertEqual(bounded.backtest.samples, 4)
+        self.assertEqual(bounded.interval_calibration_samples, 4)
 
         exhaustive = engine.forecast(
             request,
             initial_history=4,
             backtest_horizon=2,
         )
-        self.assertEqual(exhaustive.backtest.folds, 8)
-        self.assertEqual(exhaustive.interval_calibration_samples, 16)
+        self.assertEqual(exhaustive.backtest.folds, 6)
+        self.assertEqual(exhaustive.backtest.samples, 12)
+        self.assertEqual(exhaustive.interval_calibration_samples, 4)
+        self.assertTrue(
+            set(exhaustive.interval_selection_fold_indices).isdisjoint(
+                exhaustive.interval_calibration_fold_indices
+            )
+        )
+
+    def test_calibration_fold_actuals_do_not_change_candidate_selection(self):
+        values = [float(value) for value in range(20)]
+        changed = list(values)
+        for index in (12, 13, 18, 19):
+            changed[index] += 100.0
+
+        engine = PredictionEngine()
+        original = engine.forecast(
+            make_request(values), initial_history=4, backtest_horizon=2,
+            max_backtest_folds=4,
+        )
+        updated = engine.forecast(
+            make_request(changed), initial_history=4, backtest_horizon=2,
+            max_backtest_folds=4,
+        )
+        self.assertEqual(original.interval_selection_fold_indices, (1, 3))
+        self.assertEqual(original.interval_calibration_fold_indices, (5, 8))
+        self.assertEqual(original.model_id, updated.model_id)
+        self.assertEqual(original.backtest, updated.backtest)
+        self.assertEqual(original.interval_calibration_samples, updated.interval_calibration_samples)
 
     def test_recent_mean_is_constant(self):
         self.assertEqual(

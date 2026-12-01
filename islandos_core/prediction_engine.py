@@ -320,6 +320,9 @@ class PredictionResult:
     points: tuple[ForecastPoint, ...]
     limitations: tuple[str, ...]
     data_provenance: str = "unspecified"
+    interval_calibration_mode: str = "shared_selection_fallback"
+    interval_selection_fold_indices: tuple[int, ...] = ()
+    interval_calibration_fold_indices: tuple[int, ...] = ()
 
 
 def _validate_predictions(values: Sequence[float], horizon: int, *, non_negative: bool) -> list[float]:
@@ -391,6 +394,29 @@ def _select_fold_indices(total_folds: int, max_folds: int | None) -> tuple[int, 
         (index * (total_folds - 1)) // (max_folds - 1)
         for index in range(max_folds)
     )
+
+def _partition_validation_folds(
+    fold_indices: Sequence[int],
+) -> tuple[tuple[int, ...], tuple[int, ...], str]:
+    """Keep model-selection and interval-calibration folds separate when possible.
+
+    The final 20% of the deterministically sampled folds (at least two) are
+    reserved for interval residuals. At least two earlier folds remain for
+    candidate selection. With fewer than four sampled folds, the caller must
+    use the explicitly labelled shared-fold fallback.
+    """
+    indices = tuple(fold_indices)
+    if len(indices) >= 4:
+        calibration_count = max(2, math.ceil(len(indices) * 0.20))
+        selection_count = len(indices) - calibration_count
+        if selection_count >= 2:
+            return (
+                indices[:selection_count],
+                indices[selection_count:],
+                "disjoint_rolling_folds",
+            )
+    return indices, indices, "shared_selection_fallback"
+
 
 class PredictionEngine:
     """Register candidates, compare them chronologically, and emit empirical error bands."""
@@ -560,6 +586,7 @@ class PredictionEngine:
         season_length: int = 24,
         non_negative: bool = True,
         max_folds: int | None = None,
+        fold_indices: Sequence[int] | None = None,
     ) -> CandidateEvaluationReport:
         """Return ranked candidates and explicit reasons for ineligible candidates."""
         values = list(history)
@@ -586,6 +613,8 @@ class PredictionEngine:
             isinstance(max_folds, bool) or not isinstance(max_folds, int) or max_folds < 1
         ):
             raise ValueError("max_folds must be a positive integer or None")
+        if fold_indices is not None and max_folds is not None:
+            raise ValueError("fold_indices cannot be combined with max_folds")
         for index, value in enumerate(values):
             if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(float(value)):
                 raise ValueError(f"history[{index}] must be finite numeric data")
@@ -594,7 +623,25 @@ class PredictionEngine:
         if not self._candidates:
             raise ValueError("no forecast candidates are registered")
         available_folds = (len(values) - initial_history) // horizon
-        selected_fold_indices = _select_fold_indices(available_folds, max_folds)
+        if fold_indices is None:
+            selected_fold_indices = _select_fold_indices(available_folds, max_folds)
+        else:
+            try:
+                selected_fold_indices = tuple(fold_indices)
+            except TypeError as exc:
+                raise ValueError("fold_indices must be an ordered sequence of fold indices") from exc
+            if not selected_fold_indices:
+                raise ValueError("fold_indices must contain at least one complete fold")
+            if any(
+                isinstance(index, bool)
+                or not isinstance(index, int)
+                or index < 0
+                or index >= available_folds
+                for index in selected_fold_indices
+            ):
+                raise ValueError("fold_indices contain an out-of-range or invalid fold index")
+            if tuple(sorted(set(selected_fold_indices))) != selected_fold_indices:
+                raise ValueError("fold_indices must be unique and strictly increasing")
         results = []
         excluded = []
         for model_id in sorted(self._candidates):
@@ -663,29 +710,68 @@ class PredictionEngine:
             raise ValueError("confidence_level must be between 0 and 1")
         values = [float(item.value) for item in request.history]
         cutoff = initial_history if initial_history is not None else min(48, len(values) - 1)
-        ranking = self.evaluate_candidates(
-            values, initial_history=cutoff, horizon=backtest_horizon,
-            season_length=season_length, non_negative=request.non_negative,
-            max_folds=max_backtest_folds,
+        if (
+            isinstance(cutoff, bool)
+            or not isinstance(cutoff, int)
+            or cutoff < 2
+            or cutoff >= len(values)
+        ):
+            raise ValueError(
+                "history requires at least three values and initial_history must be an integer in [2, len(history))"
+            )
+        if (
+            isinstance(backtest_horizon, bool)
+            or not isinstance(backtest_horizon, int)
+            or backtest_horizon < 1
+        ):
+            raise ValueError("horizon must be a positive integer")
+        available_folds = (len(values) - cutoff) // backtest_horizon
+        if available_folds < 1:
+            raise ValueError(
+                f"history must contain at least one complete {backtest_horizon}-hour validation block "
+                "after initial_history"
+            )
+        sampled_fold_indices = _select_fold_indices(
+            available_folds, max_backtest_folds
         )
+        selection_fold_indices, calibration_fold_indices, calibration_mode = (
+            _partition_validation_folds(sampled_fold_indices)
+        )
+        ranking_report = self.evaluate_candidates_detailed(
+            values,
+            initial_history=cutoff,
+            horizon=backtest_horizon,
+            season_length=season_length,
+            non_negative=request.non_negative,
+            fold_indices=selection_fold_indices,
+        )
+        ranking = ranking_report.ranked_candidates
         selected_id = model_id or ranking[0].model_id
         if selected_id not in self._candidates:
             raise KeyError(f"unknown forecast candidate: {selected_id}")
-        # Replay the explicitly selected candidate before applying the
-        # eligibility gate. This preserves identity-integrity and output-contract
-        # errors (for example, a mutated plug-in or negative physical output)
-        # instead of masking them behind a generic ranking rejection.
-        # Candidate ranking and residual-based interval estimation must use the
-        # same bounded fold set. Otherwise a capped selection could be paired
-        # with exhaustive residuals and report inconsistent evaluation scopes.
-        selected_fold_indices = tuple(
-            fold.fold_index - 1 for fold in ranking[0].fold_metrics
-        )
-        selected_metrics, absolute_errors = self._replay(
+        # Candidate selection sees only the earlier selection folds. The later
+        # calibration folds are replayed separately and never rank candidates.
+        selected_metrics, _ = self._replay(
             selected_id, values, initial_history=cutoff, horizon=backtest_horizon,
             season_length=season_length, non_negative=request.non_negative,
-            fold_indices=selected_fold_indices,
+            fold_indices=selection_fold_indices,
         )
+        if calibration_mode == "disjoint_rolling_folds":
+            _, absolute_errors = self._replay(
+                selected_id, values, initial_history=cutoff, horizon=backtest_horizon,
+                season_length=season_length, non_negative=request.non_negative,
+                fold_indices=calibration_fold_indices,
+            )
+        else:
+            _, absolute_errors = self._replay(
+                selected_id, values, initial_history=cutoff, horizon=backtest_horizon,
+                season_length=season_length, non_negative=request.non_negative,
+                fold_indices=selection_fold_indices,
+            )
+        selection_fold_ids = tuple(
+            fold.fold_index for fold in selected_metrics.fold_metrics
+        )
+        calibration_fold_ids = tuple(index + 1 for index in calibration_fold_indices)
         _, registered_version = self._candidates[selected_id]
         predictions = self._predict(
             selected_id, values, len(request.target_timestamps),
@@ -710,7 +796,13 @@ class PredictionEngine:
             model_version=registered_version,
             input_history_sha256=_history_digest(request),
             confidence_level=float(confidence_level),
-            interval_method="empirical symmetric absolute-error quantile from rolling-origin replay; not independently calibrated",
+            interval_method=(
+                "empirical symmetric absolute-error quantile from disjoint rolling-origin calibration folds; "
+                "not independently conformal calibrated"
+                if calibration_mode == "disjoint_rolling_folds"
+                else "empirical symmetric absolute-error quantile from shared rolling-origin selection folds; "
+                "fallback for fewer than four complete folds; not independently calibrated"
+            ),
             interval_calibration_samples=len(absolute_errors),
             backtest=selected_metrics,
             points=tuple(points),
@@ -718,9 +810,18 @@ class PredictionEngine:
                 "The default candidates are transparent baselines; optional Ridge is a univariate lag-only model. "
                 "No cross-signal or exogenous effects are learned.",
                 "Error bands summarize historical rolling-origin residuals; they are not guaranteed prediction intervals.",
-                "Candidate selection and error-band estimation reuse the same rolling-origin replay; bands are descriptive, not independently calibrated.",
+                (
+                    "Interval residuals use later rolling-origin folds disjoint from candidate selection; "
+                    "serial dependence and non-stationarity still prevent a probabilistic coverage guarantee."
+                    if calibration_mode == "disjoint_rolling_folds"
+                    else "Fewer than four complete folds were available, so interval residuals reuse selection folds; "
+                    "the fallback band is descriptive only."
+                ),
                 "Backtest skill on supplied history does not establish future accuracy or site-wide operational suitability.",
                 "Forecasts are decision-support inputs and do not issue equipment commands.",
             ),
             data_provenance=request.data_provenance,
+            interval_calibration_mode=calibration_mode,
+            interval_selection_fold_indices=selection_fold_ids,
+            interval_calibration_fold_indices=calibration_fold_ids,
         )

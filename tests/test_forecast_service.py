@@ -58,6 +58,25 @@ def test_forecast_service_returns_aligned_reproducible_multi_signal_bundle():
     assert public.bundle_sha256 != first.bundle_sha256
 
 
+def test_bundle_digest_includes_disjoint_calibration_and_validation_scope():
+    values = [float(index % 24) + (index % 5) * 0.1 for index in range(240)]
+    request = ForecastBundleRequest((make_signal("load", "kW", values),))
+    service = ForecastService()
+    bounded = service.forecast_bundle(
+        request, initial_history=48, backtest_horizon=24, max_backtest_folds=4,
+    )
+    exhaustive = service.forecast_bundle(
+        request, initial_history=48, backtest_horizon=24, max_backtest_folds=8,
+    )
+
+    result = bounded.forecasts["load"]
+    assert result.interval_calibration_mode == "disjoint_rolling_folds"
+    assert set(result.interval_selection_fold_indices).isdisjoint(
+        result.interval_calibration_fold_indices
+    )
+    assert bounded.bundle_sha256 != exhaustive.bundle_sha256
+
+
 def test_forecast_bundle_rejects_misaligned_history_or_target_grid():
     values = [float(index % 24) for index in range(72)]
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
