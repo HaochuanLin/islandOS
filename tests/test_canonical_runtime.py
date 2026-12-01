@@ -62,6 +62,35 @@ def test_canonical_runtime_rejects_unit_mismatch():
         )
 
 
+def test_canonical_planning_contract_rejects_non_hourly_target_grid():
+    request = ForecastBundleRequest((_request("load", "kW"),))
+    result = CanonicalForecastRuntime()._service.forecast_bundle(
+        request, initial_history=72, backtest_horizon=12
+    )
+    start = result.target_timestamps[0]
+    object.__setattr__(
+        result,
+        "target_timestamps",
+        tuple(start + timedelta(hours=2 * index) for index in range(6)),
+    )
+
+    with pytest.raises(ValueError, match="contiguous hourly"):
+        to_planning_forecast(result, required_units={"load": "kW"})
+
+
+def test_canonical_planning_contract_rejects_naive_target_timestamp_before_normalizing():
+    request = ForecastBundleRequest((_request("load", "kW"),))
+    result = CanonicalForecastRuntime()._service.forecast_bundle(
+        request, initial_history=72, backtest_horizon=12
+    )
+    timestamps = list(result.target_timestamps)
+    timestamps[0] = timestamps[0].replace(tzinfo=None)
+    object.__setattr__(result, "target_timestamps", tuple(timestamps))
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        to_planning_forecast(result, required_units={"load": "kW"})
+
+
 def test_canonical_planning_contract_rejects_invalid_digest():
     request = ForecastBundleRequest((_request("load", "kW"),))
     result = CanonicalForecastRuntime()._service.forecast_bundle(
