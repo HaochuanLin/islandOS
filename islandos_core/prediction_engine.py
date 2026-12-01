@@ -320,7 +320,7 @@ class PredictionResult:
     points: tuple[ForecastPoint, ...]
     limitations: tuple[str, ...]
     data_provenance: str = "unspecified"
-    interval_calibration_mode: str = "shared_selection_fallback"
+    interval_calibration_mode: str = "shared_selection"
     interval_selection_fold_indices: tuple[int, ...] = ()
     interval_calibration_fold_indices: tuple[int, ...] = ()
 
@@ -415,22 +415,32 @@ def _partition_validation_folds(
                 indices[selection_count:],
                 "disjoint_rolling_folds",
             )
-    return indices, indices, "shared_selection_fallback"
+    return indices, indices, "shared_selection"
 
 
 class PredictionEngine:
-    """Register candidates, compare them chronologically, and emit empirical error bands."""
+    """Register chronological candidates and emit empirical error bands.
+
+    Independent interval calibration is opt-in so evidence experiments do not
+    silently change the default application candidate-selection behaviour.
+    """
 
     def __init__(
         self,
         *,
         include_builtin_candidates: bool = True,
         include_ridge_candidate: bool = False,
+        separate_interval_calibration: bool = False,
     ) -> None:
         if not isinstance(include_builtin_candidates, bool):
             raise ValueError("include_builtin_candidates must be a boolean")
         if not isinstance(include_ridge_candidate, bool):
             raise ValueError("include_ridge_candidate must be a boolean")
+        if not isinstance(separate_interval_calibration, bool):
+            raise ValueError("separate_interval_calibration must be a boolean")
+        # Keep established application candidate selection unchanged by default.
+        # Evidence workflows can opt into a disjoint residual-calibration split.
+        self._separate_interval_calibration = separate_interval_calibration
         self._candidates: dict[str, tuple[ForecastCandidate, str]] = {}
         if include_builtin_candidates:
             for candidate in (
@@ -734,9 +744,16 @@ class PredictionEngine:
         sampled_fold_indices = _select_fold_indices(
             available_folds, max_backtest_folds
         )
-        selection_fold_indices, calibration_fold_indices, calibration_mode = (
-            _partition_validation_folds(sampled_fold_indices)
-        )
+        if self._separate_interval_calibration:
+            selection_fold_indices, calibration_fold_indices, calibration_mode = (
+                _partition_validation_folds(sampled_fold_indices)
+            )
+        else:
+            # Backward-compatible default: all sampled folds rank candidates
+            # and provide the descriptive residuals used for planning bands.
+            selection_fold_indices = sampled_fold_indices
+            calibration_fold_indices = sampled_fold_indices
+            calibration_mode = "shared_selection"
         ranking_report = self.evaluate_candidates_detailed(
             values,
             initial_history=cutoff,
@@ -798,7 +815,7 @@ class PredictionEngine:
                 "not independently calibrated as a probability guarantee"
                 if calibration_mode == "disjoint_rolling_folds"
                 else "empirical symmetric absolute-error quantile from shared rolling-origin selection folds; "
-                "fallback for fewer than four complete folds; not independently calibrated"
+                "not independently calibrated"
             ),
             interval_calibration_samples=len(absolute_errors),
             backtest=selected_metrics,
@@ -811,8 +828,8 @@ class PredictionEngine:
                     "Interval residuals use later rolling-origin folds disjoint from candidate selection; "
                     "serial dependence and non-stationarity still prevent a probabilistic coverage guarantee."
                     if calibration_mode == "disjoint_rolling_folds"
-                    else "Fewer than four complete folds were available, so interval residuals reuse selection folds; "
-                    "the fallback band is descriptive only."
+                    else "Selection and interval residuals use the same rolling-origin folds; "
+                    "the band is descriptive only and not independently calibrated."
                 ),
                 "Backtest skill on supplied history does not establish future accuracy or site-wide operational suitability.",
                 "Forecasts are decision-support inputs and do not issue equipment commands.",
