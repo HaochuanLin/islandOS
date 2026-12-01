@@ -217,12 +217,12 @@ class TestPredictionEngine(unittest.TestCase):
             confidence_level=0.90,
         )
         self.assertIn("not independently calibrated", result.interval_method)
-        self.assertEqual(result.interval_calibration_mode, "shared_selection_fallback")
+        self.assertEqual(result.interval_calibration_mode, "shared_selection")
         self.assertEqual(
             result.interval_selection_fold_indices,
             result.interval_calibration_fold_indices,
         )
-        self.assertTrue(any("Fewer than four complete folds" in item for item in result.limitations))
+        self.assertTrue(any("same rolling-origin folds" in item for item in result.limitations))
 
     def test_irregular_history_rejected(self):
         start = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -398,7 +398,7 @@ class TestPredictionEngine(unittest.TestCase):
         self.assertEqual(len(forecast.points), 4)
 
     def test_forecast_uses_disjoint_selection_and_calibration_folds(self):
-        engine = PredictionEngine()
+        engine = PredictionEngine(separate_interval_calibration=True)
         request = make_request([float(value) for value in range(20)])
 
         bounded = engine.forecast(
@@ -437,13 +437,29 @@ class TestPredictionEngine(unittest.TestCase):
             )
         )
 
+    def test_default_forecast_keeps_all_sampled_folds_for_selection(self):
+        engine = PredictionEngine()
+        result = engine.forecast(
+            make_request([float(value) for value in range(20)]),
+            initial_history=4,
+            backtest_horizon=2,
+            max_backtest_folds=4,
+        )
+
+        self.assertEqual(result.interval_calibration_mode, "shared_selection")
+        self.assertEqual(result.interval_selection_fold_indices, (1, 3, 5, 8))
+        self.assertEqual(result.interval_calibration_fold_indices, (1, 3, 5, 8))
+        self.assertEqual(result.backtest.folds, 4)
+        self.assertEqual(result.backtest.samples, 8)
+        self.assertEqual(result.interval_calibration_samples, 8)
+
     def test_calibration_fold_actuals_do_not_change_candidate_selection(self):
         values = [float(value) for value in range(20)]
         changed = list(values)
         for index in (12, 13, 18, 19):
             changed[index] += 100.0
 
-        engine = PredictionEngine()
+        engine = PredictionEngine(separate_interval_calibration=True)
         original = engine.forecast(
             make_request(values), initial_history=4, backtest_horizon=2,
             max_backtest_folds=4,
