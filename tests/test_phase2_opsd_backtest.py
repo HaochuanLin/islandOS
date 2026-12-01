@@ -218,10 +218,22 @@ def test_public_history_is_evaluated_by_the_canonical_prediction_engine():
             model for model in matching_horizon["models"]
             if model["model_id"] == signal["selected_model"]
         )
-        assert selection["fold_indices"] == [
-            fold["fold_index"] for fold in selected_rolling["fold_metrics"]
-        ]
-        assert selection["mae"] == pytest.approx(selected_rolling["mae"])
+        rolling_folds = {
+            fold["fold_index"]: fold for fold in selected_rolling["fold_metrics"]
+        }
+        assert set(selection["fold_indices"]).issubset(rolling_folds)
+        assert set(selection["fold_indices"]).isdisjoint(
+            signal["interval_calibration_fold_indices"]
+        )
+        assert set(selection["fold_indices"]) | set(
+            signal["interval_calibration_fold_indices"]
+        ) == set(rolling_folds)
+        for fold in selection["fold_metrics"]:
+            assert fold == rolling_folds[fold["fold_index"]]
+        assert selection["mae"] == pytest.approx(
+            sum(fold["mae"] for fold in selection["fold_metrics"])
+            / len(selection["fold_metrics"])
+        )
         assert signal["holdout_metrics"]["samples"] == 6
         assert signal["holdout_metrics"]["mae"] >= 0
         interval_diagnostics = signal["holdout_interval_diagnostics"]
@@ -504,7 +516,7 @@ def test_seasonal_holdout_report_uses_only_pre_window_history_and_scores_all_can
             assert signal["holdout_metrics"]["samples"] == 24
             assert signal["holdout_interval_diagnostics"]["samples"] == 24
             assert signal["holdout_interval_diagnostics"]["nominal_coverage_percent"] == 90.0
-            assert signal["interval_calibration_mode"] == "shared_selection_fallback"
+            assert signal["interval_calibration_mode"] == "shared_selection"
             assert signal["interval_selection_fold_indices"] == signal["interval_calibration_fold_indices"]
             assert signal["interval_calibration_samples"] >= len(signal["interval_calibration_fold_indices"])
             selected = [
