@@ -106,6 +106,9 @@ def test_interval_coverage_reports_overall_and_lead_time_buckets():
     assert report["below_lower_bound_count"] == 1
     assert report["above_upper_bound_count"] == 1
     assert report["mean_interval_width"] == pytest.approx(2.0)
+    assert report["interval_score_method"] == "winkler_style_central_interval_score; descriptive_only"
+    # Two one-unit misses each add 2 / (1 - 0.90) = 20 to the width score.
+    assert report["mean_interval_score"] == pytest.approx(100.0 / 30.0)
     buckets = report["lead_time_buckets"]
     assert len(buckets) == 2
     assert buckets[0]["lead_start_hour"] == 1
@@ -116,6 +119,7 @@ def test_interval_coverage_reports_overall_and_lead_time_buckets():
     assert buckets[0]["below_lower_bound_count"] == 0
     assert buckets[0]["above_upper_bound_count"] == 1
     assert buckets[0]["mean_interval_width"] == pytest.approx(2.0)
+    assert buckets[0]["mean_interval_score"] == pytest.approx(68.0 / 24.0)
     assert buckets[1]["lead_start_hour"] == 25
     assert buckets[1]["lead_end_hour"] == 30
     assert buckets[1]["samples"] == 6
@@ -124,6 +128,10 @@ def test_interval_coverage_reports_overall_and_lead_time_buckets():
     assert buckets[1]["below_lower_bound_count"] == 1
     assert buckets[1]["above_upper_bound_count"] == 0
     assert buckets[1]["mean_interval_width"] == pytest.approx(2.0)
+    assert buckets[1]["mean_interval_score"] == pytest.approx(32.0 / 6.0)
+    assert report["mean_interval_score"] == pytest.approx(
+        sum(bucket["mean_interval_score"] * bucket["samples"] for bucket in buckets) / 30
+    )
 
 
 def test_interval_coverage_rejects_misaligned_or_invalid_bounds():
@@ -138,6 +146,18 @@ def test_interval_coverage_rejects_misaligned_or_invalid_bounds():
             (1.0,),
             (SimpleNamespace(lower_bound=2.0, predicted_value=1.0, upper_bound=3.0),),
             nominal_coverage=0.90,
+        )
+    with pytest.raises(ValueError, match="interval width must be finite"):
+        _score_interval_coverage(
+            (0.0,),
+            (SimpleNamespace(lower_bound=-1e308, predicted_value=0.0, upper_bound=1e308),),
+            nominal_coverage=0.90,
+        )
+    with pytest.raises(ValueError, match="nominal_coverage must be between"):
+        _score_interval_coverage(
+            (1.0,),
+            (SimpleNamespace(lower_bound=0.0, predicted_value=1.0, upper_bound=2.0),),
+            nominal_coverage=1.0,
         )
 
 
