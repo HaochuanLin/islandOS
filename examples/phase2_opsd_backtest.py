@@ -688,6 +688,11 @@ def _canonical_seasonal_holdout_report(
                 "selection_backtest": signal["selection_backtest"],
                 "holdout_metrics": signal["holdout_metrics"],
                 "holdout_interval_diagnostics": signal["holdout_interval_diagnostics"],
+                "interval_method": signal["interval_method"],
+                "interval_calibration_mode": signal["interval_calibration_mode"],
+                "interval_calibration_samples": signal["interval_calibration_samples"],
+                "interval_selection_fold_indices": signal["interval_selection_fold_indices"],
+                "interval_calibration_fold_indices": signal["interval_calibration_fold_indices"],
                 "candidate_models": [
                     {
                         "model_id": item["model_id"],

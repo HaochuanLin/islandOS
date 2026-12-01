@@ -504,6 +504,9 @@ def test_seasonal_holdout_report_uses_only_pre_window_history_and_scores_all_can
             assert signal["holdout_metrics"]["samples"] == 24
             assert signal["holdout_interval_diagnostics"]["samples"] == 24
             assert signal["holdout_interval_diagnostics"]["nominal_coverage_percent"] == 90.0
+            assert signal["interval_calibration_mode"] == "shared_selection_fallback"
+            assert signal["interval_selection_fold_indices"] == signal["interval_calibration_fold_indices"]
+            assert signal["interval_calibration_samples"] >= len(signal["interval_calibration_fold_indices"])
             selected = [
                 item for item in signal["candidate_models"]
                 if item["model_id"] == signal["selected_model"]
