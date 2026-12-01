@@ -7,15 +7,41 @@
 
 <p align="center">
   <a href="https://github.com/HaochuanLin/islandOS/actions/workflows/python-unit-tests.yml"><img src="https://github.com/HaochuanLin/islandOS/actions/workflows/python-unit-tests.yml/badge.svg?branch=main" alt="Python unit tests"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/status-research%20prototype-orange" alt="Research prototype">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
 </p>
+
+<p align="center">
+  <a href="https://islandos.streamlit.app/">Live demo</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#technical-documentation">Documentation</a> ·
+  <a href="#evidence-and-limitations">Limitations</a>
+</p>
+
+<p align="center">
+  <img src="docs/evidence/public-deploy-8966540/05-decision-dashboard.png" alt="Page 05, the customer decision dashboard: recommended policy, estimated 24-hour energy cost, unserved energy and modelled cost difference against grid-first, above which the page prints input provenance and shared history identity." width="100%">
+</p>
+
+*Page 05, the customer decision dashboard, as it runs on the public demo. Every result carries its provenance, run identity and a cost disclaimer; default inputs are synthetic.*
 
 islandOS is an **AI-assisted, simulation-first energy and resource coordination decision-support platform** for energy-constrained regions and distributed infrastructure. It brings energy supply, demand, equipment, operating constraints, and resource requirements into a common workflow so users can examine future conditions, compare operating alternatives, and review explainable recommendations.
 
 Here, AI refers primarily to forecasting, uncertainty analysis, and optimization. Language models may assist with interaction or explanation, but do not replace data validation, physical models, or constraint enforcement.
 
 > **Current scope:** islandOS is an early-stage research prototype. Its five-step workflow is the product direction; individual modules have different maturity levels. It is not a deployed plant controller, and it does not autonomously operate physical equipment.
+
+## At a glance
+
+| | |
+| --- | --- |
+| **What it is** | Simulation-first decision support for energy-constrained regions: energy, water, storage and flexible loads in one operating workflow |
+| **Status** | Early-stage research prototype. The first implementation slice of all ten numbered engineering stages is on `main`; no production deployment, field validation or equipment control |
+| **Interactive demo** | [islandos.streamlit.app](https://islandos.streamlit.app/) — synthetic scenario, or your own hourly CSV |
+| **Stack** | Python 3.11+ · Streamlit 1.66 · pandas 3.1 / NumPy 2.4 / SciPy 1.17 (HiGHS) · SQLite · React 19 + TypeScript 5.8 + Vite 6 |
+| **Verification** | pytest suite plus 12 GitHub Actions workflows (unit, RO, page-05 responsive, frontend, dependency audit, hosted-app health, Windows gateway build, release candidate) |
+| **License** | MIT |
 
 ## The five-step decision workflow
 
@@ -33,6 +59,21 @@ Here, AI refers primarily to forecasting, uncertainty analysis, and optimization
 
 The workflow is designed to be extensible across use cases such as remote microgrids, essential water services, storage, flexible loads, and other distributed infrastructure. These are potential application areas, not claims of validated deployments.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/evidence/public-deploy-8966540/06-joint-optimizer.png" width="49%" alt="Page 06, the forecast-led joint resource optimizer: prediction engine table with rolling-origin MAE and RMSE per signal, plus the physical-audit status line.">
+  <img src="docs/evidence/public-deploy-8966540/09-device-planner.png" width="49%" alt="Page 09, the device flexibility planner: task schedules for critical, semi-flexible and fully flexible loads against the shared energy accounting.">
+</p>
+
+*Left: Page 06, forecast-led joint resource optimizer — aligned forecasts in, battery/diesel schedule search out, with the per-signal backtest table and the "ready for human review, nothing authorized" status. Right: Page 09, device flexibility planner — critical, semi-flexible and fully flexible tasks scheduled on the same PV/wind/grid/battery/diesel accounting.*
+
+<p align="center">
+  <img src="docs/evidence/react-console/01-signed-in.png" width="82%" alt="The React + TypeScript customer console: tenant-scoped sites, read-only telemetry and owner-managed invitations, running against the loopback reference API.">
+</p>
+
+*The React + TypeScript customer console, running against the loopback reference API: tenant-scoped sites, read-only telemetry, and owner-managed membership and invitations. It is a local reference service — not production identity infrastructure, and it holds no device-write capability.*
+
 ## Try the interactive demo
 
 **[Open the public islandOS demo](https://islandos.streamlit.app/)** — an interactive planning and simulation prototype.
@@ -41,29 +82,32 @@ You can explore the built-in synthetic scenario or upload hourly data, adjust se
 
 **No site data yet?** The built-in example is synthetic and intended for exploration. Uploaded data is analyzed as supplied; the app does not establish that it is accurate or representative of a real site.
 
-## Current implementation and maturity
+## What works today
 
-**Implemented on main**
-- Public interactive Streamlit application with energy–water screening, price-aware flexible-load optimization, a forecast-led joint battery/diesel decision page (synthetic or user-supplied hourly history), and a device-level flexibility planner for critical, semi-flexible and fully-flexible tasks. The joint optimizer now uses the same canonical forecast signal catalog as customer data onboarding.
-- Device task schedules can be replayed through the shared PV/wind/grid/battery/diesel energy accounting and compared against an earliest-feasible reference under identical service requirements. The comparison and per-device hourly CSV are synthetic planning evidence, not measured savings.
-- Deterministic integrated microgrid accounting baseline for selected PV, wind, battery, grid, backup, RO, and water-inventory flows.
-- Rule-based strategy comparisons, hourly audit outputs, CSV/XLSX onboarding, local-first site workspace, versioned asset records, source hashes, immutable run manifests, append-only audit history, verified whole-workspace SQLite backup/restore, and a unified multi-domain forecast catalog with a replaceable candidate engine.
-- Offline forecast-to-joint-resource workflow with model provenance, chronological backtests, service-equivalence-gated cost comparison, and JSON decision audit. Optional flexible-load forecasts can be scheduled jointly with battery/diesel; water-demand forecasts can be translated into reserve-constrained RO electrical demand before dispatch optimization.
-- Versioned local reference API with tenant-scoped identity/site records and read-only telemetry; local SQLite only, loopback-only, no device writes.
-- Local read-only telemetry gateway with versioned vendor-field/unit mappings, bounded JSON ingress, optional bearer-token protection, strict timestamp/freshness validation, and offline replay. A normalized sensor contract rejects future-dated samples and quarantines duplicate batch identities.
-- Read-only Shadow Mode comparison and JSON replay with tolerance/deviation/blocked outcomes and audit digests; production configuration preflight rejects unsafe origin allowlists and always withholds operational approval. These are deployment-readiness foundations, not live hardware connectivity or production authorization.
-- React + TypeScript customer-console foundation for sign-in, tenant-scoped sites, site creation, latest telemetry and notifications; owner-managed membership, invitations, role changes and removal. The API remains a loopback-only local reference service, not production identity infrastructure.
-- Local deployment CLI (`python tools/islandos_local.py doctor|up|status|down`) for the existing loopback Streamlit Compose demo; it is not yet an installer for the complete React + API stack.
-- Persistent read-only Shadow Mode evidence ledger in SQLite with report-digest validation, duplicate prevention, SHA-256 hash-chain verification and per-site queries.
-- Fail-closed supervised-trial review-package gate requiring evidence, interlock/isolation, rollback, emergency/stop procedures and distinct approvals. It never grants operational authority or enables device writes.
+**Implemented on `main`**
+
+- **Interactive Streamlit application** — energy–water screening, price-aware flexible-load optimization, a forecast-led joint battery/diesel decision page (synthetic or user-supplied hourly history), and a device-level flexibility planner for critical, semi-flexible and fully-flexible tasks. The joint optimizer uses the same canonical forecast signal catalog as customer data onboarding.
+- **Replayable device schedules** — device task schedules replay through the shared PV/wind/grid/battery/diesel energy accounting and compare against an earliest-feasible reference under identical service requirements. The comparison and per-device hourly CSV are synthetic planning evidence, not measured savings.
+- **Deterministic microgrid accounting** — an integrated baseline for selected PV, wind, battery, grid, backup, RO, and water-inventory flows.
+- **Data and workspace foundations** — rule-based strategy comparisons, hourly audit outputs, CSV/XLSX onboarding, a local-first site workspace, versioned asset records, source hashes, immutable run manifests, append-only audit history, verified whole-workspace SQLite backup/restore, and a unified multi-domain forecast catalog with a replaceable candidate engine.
+- **Offline forecast-to-dispatch workflow** — model provenance, chronological backtests, service-equivalence-gated cost comparison, and a JSON decision audit. Optional flexible-load forecasts can be scheduled jointly with battery/diesel; water-demand forecasts can be translated into reserve-constrained RO electrical demand before dispatch optimization.
+- **Local reference API** — versioned, tenant-scoped identity and site records with read-only telemetry; local SQLite only, loopback-only, no device writes.
+- **Telemetry gateway** — local and read-only, with versioned vendor-field/unit mappings, bounded JSON ingress, optional bearer-token protection, strict timestamp/freshness validation, and offline replay. A normalized sensor contract rejects future-dated samples and quarantines duplicate batch identities.
+- **Shadow Mode comparison** — read-only comparison and JSON replay with tolerance/deviation/blocked outcomes and audit digests; production configuration preflight rejects unsafe origin allowlists and always withholds operational approval. These are deployment-readiness foundations, not live hardware connectivity or production authorization.
+- **React customer console foundation** — sign-in, tenant-scoped sites, site creation, latest telemetry and notifications, plus owner-managed membership, invitations, role changes and removal. The API behind it remains a loopback-only local reference service, not production identity infrastructure.
+- **Local deployment CLI** — `python tools/islandos_local.py doctor|up|status|down` for the existing loopback Streamlit Compose demo; it is not yet an installer for the complete React + API stack.
+- **Shadow Mode evidence ledger** — persistent, read-only SQLite ledger with report-digest validation, duplicate prevention, SHA-256 hash-chain verification, and per-site queries.
+- **Supervised-trial review gate** — fail-closed review-package gate requiring evidence, interlock/isolation, rollback, emergency/stop procedures, and distinct approvals. It never grants operational authority or enables device writes.
 
 **Experimental**
-- Rolling-horizon dispatch and candidate-search workflows.
-- Transparent hourly tariff-forecast baseline and price-aware linear-programming optimizer. The interactive page supports scenario CSV import, a seasonal-naive tariff forecast, and equal-energy cost comparison. This remains an experimental baseline, not a trained market model. Run the synthetic optimizer example with `python examples/price_aware_flexible_load_demo.py`.
-- Forecasting baselines, replaceable plug-in interfaces, and separate model evaluation experiments. An optional Random Forest candidate is available through the prediction engine and is evaluated with chronological backtesting; it is not yet exposed as a selector in the public Streamlit workflow and has no site-validated accuracy claim.
-- Forecast uncertainty and robust dispatch research, alternative optimizers, public-data/site validation, and device-vendor adapter experiments.
+
+- **Rolling-horizon dispatch** and candidate-search workflows.
+- **Price-aware flexible-load scheduling** — a transparent hourly tariff-forecast baseline and a linear-programming optimizer. The interactive page supports scenario CSV import, a seasonal-naive tariff forecast, and equal-energy cost comparison; this remains an experimental baseline, not a trained market model. Run the synthetic optimizer example with `python examples/price_aware_flexible_load_demo.py`.
+- **Forecasting baselines** — replaceable plug-in interfaces with separate model evaluation experiments. An optional Random Forest candidate is available through the prediction engine and is evaluated with chronological backtesting; it is not yet exposed as a selector in the public Streamlit workflow and carries no site-validated accuracy claim.
+- **Research scopes** — forecast uncertainty and robust dispatch, alternative optimizers, public-data/site validation, and device-vendor adapter experiments.
 
 **Still planned / not yet established**
+
 - Forecast accuracy validated on measured data for a named customer site, with calibrated uncertainty and transfer testing.
 - A broad optimizer covering additional asset classes (for example thermal storage, pumping, process backlog and richer network constraints) with consistently propagated uncertainty.
 - Production-grade managed database/object storage, TLS, secrets management, security review, backup/restore and operational monitoring.
@@ -71,9 +115,20 @@ You can explore the built-in synthetic scenario or upload hourly data, adjust se
 
 The first implementation slice of all ten numbered engineering stages is merged into `main`. The follow-on G–K delivery added an opt-in Random Forest candidate and an equipment-aware flexibility demonstration; see the [G–K closeout and remaining-gates record](docs/STAGES_G_K_EXECUTION_PLAN.md), [device flexibility scope](docs/STAGE_H_DEVICE_FLEXIBILITY.md), [device dispatch integration](docs/STAGE_I_DEVICE_TASK_DISPATCH.md), and [release/video runbook](docs/STAGE_K_RELEASE_AND_VIDEO_RUNBOOK.md) for exact scope and limitations. This is a software-foundation milestone, not completion of production or field-acceptance gates. See the [numbered 1–10 engineering closeout](docs/ENGINEERING_STAGES_1_10_CLOSEOUT.md) for merged PRs, current CI evidence and remaining customer/site gates. The earlier [A–F closeout ledger](docs/STAGE_ABC_CLOSEOUT.md) documents a separate historical workstream. Also see the [Product system blueprint](docs/PRODUCT_SYSTEM_BLUEPRINT.md) for maturity definitions and [Experiments and workflows](docs/EXPERIMENTS_AND_WORKFLOWS.md) for research scopes.
 
+## Tech stack
+
+| Layer | What the repository uses |
+| --- | --- |
+| **UI** | Streamlit 1.66 multi-page shell — `app.py` owns `st.set_page_config` and one `st.navigation` menu; React 19 + TypeScript 5.8 + Vite 6 for the customer console |
+| **Analysis** | pandas 3.1, NumPy 2.4, SciPy 1.17: flexible-load LP through `scipy.optimize.linprog`, joint dispatch MILP through `scipy.optimize.milp` (HiGHS) |
+| **Storage** | Local SQLite workspaces for sites, asset records, run manifests, audit history and the Shadow Mode evidence ledger; CSV/XLSX onboarding through openpyxl 3.1 |
+| **Services** | Loopback-only reference API and read-only telemetry gateway on the Python standard-library HTTP server — no web framework, no cloud dependency |
+| **Packaging** | Docker Compose demo driven by `tools/islandos_local.py`; Windows gateway and demo helpers under `packaging/` |
+| **CI** | 12 GitHub Actions workflows, with pinned runtime (`requirements-runtime.lock`) and CI (`requirements-ci.lock`) lock files |
+
 ## Quick start
 
-Use Python 3.11 or newer. The default install follows the exact versions in `requirements-runtime.lock` through `requirements.txt`, so a fresh installation is reproducible against the repository's tested runtime set.
+Prerequisites: Python 3.11 or newer, Git, and a browser. The default install follows the exact versions in `requirements-runtime.lock` through `requirements.txt`, so a fresh installation is reproducible against the repository's tested runtime set.
 
 ```bash
 git clone https://github.com/HaochuanLin/islandOS.git
@@ -90,7 +145,13 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app opens in your browser. For input columns, units, and assumptions, see the [app data guide](docs/ENERGY_WATER_STRATEGY_COMPARISON.md).
+The app opens at `http://localhost:8501`. For input columns, units, and assumptions, see the [app data guide](docs/ENERGY_WATER_STRATEGY_COMPARISON.md).
+
+If PowerShell refuses to run `Activate.ps1` on Windows (`running scripts is disabled on this system`), allow it for the current session only:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
 
 ## Navigation
 
