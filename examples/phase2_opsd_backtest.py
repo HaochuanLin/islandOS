@@ -109,6 +109,7 @@ def _score_interval_coverage(actual, forecast_points, *, nominal_coverage: float
 
     lower_bounds = []
     upper_bounds = []
+    interval_widths = []
     for index, point in enumerate(points):
         try:
             lower = float(point.lower_bound)
@@ -120,8 +121,12 @@ def _score_interval_coverage(actual, forecast_points, *, nominal_coverage: float
             raise ValueError(f"forecast point {index} bounds and prediction must be finite")
         if lower > predicted or predicted > upper:
             raise ValueError(f"forecast point {index} bounds must contain its prediction")
+        width = upper - lower
+        if not math.isfinite(width) or width < 0.0:
+            raise ValueError(f"forecast point {index} interval width must be finite and non-negative")
         lower_bounds.append(lower)
         upper_bounds.append(upper)
+        interval_widths.append(width)
 
     below_lower = [
         truth < lower for truth, lower in zip(actual_values, lower_bounds)
@@ -136,6 +141,25 @@ def _score_interval_coverage(actual, forecast_points, *, nominal_coverage: float
     sample_count = len(actual_values)
     covered_count = sum(covered)
     coverage_percent = covered_count / sample_count * 100.0
+
+    # The Winkler-style score combines interval width with a penalty for
+    # observations outside the precomputed bounds. It is a descriptive
+    # sharpness/coverage diagnostic, not a claim of probabilistic calibration.
+    interval_score_penalty = 2.0 / (1.0 - nominal)
+    interval_scores = []
+    for truth, lower, upper, width in zip(
+        actual_values, lower_bounds, upper_bounds, interval_widths
+    ):
+        if truth < lower:
+            miss_distance = lower - truth
+        elif truth > upper:
+            miss_distance = truth - upper
+        else:
+            miss_distance = 0.0
+        score = width + interval_score_penalty * miss_distance
+        if not math.isfinite(score):
+            raise ValueError("interval score must be finite")
+        interval_scores.append(score)
 
     # Keep lead-time diagnostics useful for both short and 168-hour horizons.
     # Empty buckets are omitted; the final bucket ends at the requested horizon.
@@ -158,14 +182,17 @@ def _score_interval_coverage(actual, forecast_points, *, nominal_coverage: float
             "below_lower_bound_count": sum(below_lower[start_index:end_index]),
             "above_upper_bound_count": sum(above_upper[start_index:end_index]),
             "mean_interval_width": sum(
-                upper_bounds[index] - lower_bounds[index]
-                for index in range(start_index, end_index)
+                interval_widths[start_index:end_index]
+            ) / bucket_samples,
+            "mean_interval_score": sum(
+                interval_scores[start_index:end_index]
             ) / bucket_samples,
         })
         bucket_start = end + 1
 
     return {
         "method": "empirical_coverage_of_precomputed_bounds_on_untouched_holdout",
+        "interval_score_method": "winkler_style_central_interval_score; descriptive_only",
         "holdout_actuals_used_for_model_selection": False,
         "holdout_actuals_used_for_interval_construction": False,
         "nominal_coverage_level": nominal,
@@ -176,9 +203,8 @@ def _score_interval_coverage(actual, forecast_points, *, nominal_coverage: float
         "coverage_gap_percentage_points": coverage_percent - nominal * 100.0,
         "below_lower_bound_count": sum(below_lower),
         "above_upper_bound_count": sum(above_upper),
-        "mean_interval_width": sum(
-            upper - lower for lower, upper in zip(lower_bounds, upper_bounds)
-        ) / sample_count,
+        "mean_interval_width": sum(interval_widths) / sample_count,
+        "mean_interval_score": sum(interval_scores) / sample_count,
         "lead_time_buckets": bucket_reports,
     }
 
