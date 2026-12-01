@@ -766,8 +766,8 @@ class PredictionEngine:
         selected_id = model_id or ranking[0].model_id
         if selected_id not in self._candidates:
             raise KeyError(f"unknown forecast candidate: {selected_id}")
-        # Candidate selection sees only the earlier selection folds. The later
-        # calibration folds are replayed separately and never rank candidates.
+        # In disjoint mode, only the earlier selection folds rank candidates.
+        # Shared mode deliberately keeps all sampled folds in the selection score.
         selected_metrics, selection_errors = self._replay(
             selected_id, values, initial_history=cutoff, horizon=backtest_horizon,
             season_length=season_length, non_negative=request.non_negative,
@@ -791,10 +791,10 @@ class PredictionEngine:
             season_length=season_length, non_negative=request.non_negative,
         )
         ordered_errors = sorted(absolute_errors)
-        # Empirical finite-sample rank over rolling-origin residuals. In the
-        # disjoint mode these folds did not rank candidates; the small-history
-        # fallback reuses selection residuals. Neither mode is conformal or a
-        # probabilistic coverage guarantee.
+        # Empirical finite-sample rank over rolling-origin residuals. In
+        # disjoint mode these folds did not rank candidates; shared_selection
+        # reuses selection residuals. Neither mode is conformal or a probabilistic
+        # coverage guarantee.
         rank = min(len(ordered_errors), math.ceil((len(ordered_errors) + 1) * confidence_level))
         radius = ordered_errors[max(0, rank - 1)]
         points = []
