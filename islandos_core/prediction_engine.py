@@ -751,7 +751,7 @@ class PredictionEngine:
             raise KeyError(f"unknown forecast candidate: {selected_id}")
         # Candidate selection sees only the earlier selection folds. The later
         # calibration folds are replayed separately and never rank candidates.
-        selected_metrics, _ = self._replay(
+        selected_metrics, selection_errors = self._replay(
             selected_id, values, initial_history=cutoff, horizon=backtest_horizon,
             season_length=season_length, non_negative=request.non_negative,
             fold_indices=selection_fold_indices,
@@ -763,11 +763,7 @@ class PredictionEngine:
                 fold_indices=calibration_fold_indices,
             )
         else:
-            _, absolute_errors = self._replay(
-                selected_id, values, initial_history=cutoff, horizon=backtest_horizon,
-                season_length=season_length, non_negative=request.non_negative,
-                fold_indices=selection_fold_indices,
-            )
+            absolute_errors = selection_errors
         selection_fold_ids = tuple(
             fold.fold_index for fold in selected_metrics.fold_metrics
         )
@@ -778,9 +774,10 @@ class PredictionEngine:
             season_length=season_length, non_negative=request.non_negative,
         )
         ordered_errors = sorted(absolute_errors)
-        # Empirical finite-sample rank over rolling-origin residuals. These
-        # same residuals also select the model, so the resulting band is
-        # descriptive only and is not independent conformal calibration.
+        # Empirical finite-sample rank over rolling-origin residuals. In the
+        # disjoint mode these folds did not rank candidates; the small-history
+        # fallback reuses selection residuals. Neither mode is conformal or a
+        # probabilistic coverage guarantee.
         rank = min(len(ordered_errors), math.ceil((len(ordered_errors) + 1) * confidence_level))
         radius = ordered_errors[max(0, rank - 1)]
         points = []
