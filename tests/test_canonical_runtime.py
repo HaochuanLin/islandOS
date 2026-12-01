@@ -10,13 +10,14 @@ from islandos_core.prediction_engine import ForecastRequest, SignalObservation
 def _request(
     signal_id: str, unit: str, offset: float = 0.0, *,
     data_provenance: str = "unspecified",
+    history_count: int = 96,
 ):
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     history = tuple(
         SignalObservation(start + timedelta(hours=i), float(i % 24) + offset)
-        for i in range(96)
+        for i in range(history_count)
     )
-    targets = tuple(start + timedelta(hours=96 + i) for i in range(6))
+    targets = tuple(start + timedelta(hours=history_count + i) for i in range(6))
     return ForecastRequest(
         signal_id, unit, history, targets,
         data_provenance=data_provenance,
@@ -40,10 +41,58 @@ def test_canonical_runtime_returns_immutable_aligned_planning_arrays():
         "solar": "public_historical",
     }
     assert len(result.history_digests["solar"]) == 64
+    assert result.quality["load"].interval_calibration_mode == "shared_selection_fallback"
+    assert (
+        result.quality["load"].selection_fold_indices
+        == result.quality["load"].calibration_fold_indices
+    )
     with pytest.raises(TypeError):
         result.data_provenance["load"] = "synthetic_demo"
     with pytest.raises(TypeError):
         result.values["load"] = (1.0,)
+    with pytest.raises(TypeError):
+        result.quality["load"] = result.quality["solar"]
+
+
+def test_canonical_runtime_preserves_disjoint_forecast_quality_for_planners():
+    request = ForecastBundleRequest((
+        _request("load", "kW", history_count=168),
+        _request("solar", "kW", 2.0, history_count=168),
+    ))
+    result = CanonicalForecastRuntime().prepare(
+        request,
+        required_units={"load": "kW", "solar": "kW"},
+        initial_history=72,
+        backtest_horizon=12,
+    )
+
+    for signal_id in ("load", "solar"):
+        quality = result.quality[signal_id]
+        assert quality.interval_calibration_mode == "disjoint_rolling_folds"
+        assert len(quality.selection_fold_indices) == 6
+        assert len(quality.calibration_fold_indices) == 2
+        assert set(quality.selection_fold_indices).isdisjoint(
+            quality.calibration_fold_indices
+        )
+        assert quality.validation_metrics.folds == 6
+        assert quality.validation_metrics.samples == 72
+        assert quality.interval_calibration_samples == 24
+
+
+def test_canonical_planning_contract_rejects_overlapping_calibration_folds():
+    request = ForecastBundleRequest((_request("load", "kW", history_count=168),))
+    result = CanonicalForecastRuntime()._service.forecast_bundle(
+        request, initial_history=72, backtest_horizon=12
+    )
+    forecast = result.forecasts["load"]
+    object.__setattr__(
+        forecast,
+        "interval_calibration_fold_indices",
+        forecast.interval_selection_fold_indices,
+    )
+
+    with pytest.raises(ValueError, match="must be disjoint"):
+        to_planning_forecast(result, required_units={"load": "kW"})
 
 
 def test_canonical_runtime_rejects_missing_required_signal_before_forecasting():

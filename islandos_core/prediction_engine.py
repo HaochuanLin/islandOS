@@ -798,7 +798,7 @@ class PredictionEngine:
             confidence_level=float(confidence_level),
             interval_method=(
                 "empirical symmetric absolute-error quantile from disjoint rolling-origin calibration folds; "
-                "not independently conformal calibrated"
+                "not independently calibrated as a probability guarantee"
                 if calibration_mode == "disjoint_rolling_folds"
                 else "empirical symmetric absolute-error quantile from shared rolling-origin selection folds; "
                 "fallback for fewer than four complete folds; not independently calibrated"

@@ -159,7 +159,10 @@ def to_planning_forecast(
         if not isinstance(interval_method, str) or not interval_method.strip():
             raise ValueError(f"forecast interval method is missing for {signal_id}")
         calibration_mode = forecast.interval_calibration_mode
-        if calibration_mode not in {"disjoint_rolling_folds", "shared_selection_fallback"}:
+        if (
+            not isinstance(calibration_mode, str)
+            or calibration_mode not in {"disjoint_rolling_folds", "shared_selection_fallback"}
+        ):
             raise ValueError(f"forecast interval calibration mode is invalid for {signal_id}")
         confidence_level = forecast.confidence_level
         if (

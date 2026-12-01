@@ -258,6 +258,24 @@ jobs:
           with source.open("rb") as handle:
               source_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
 
+          def validate_interval_calibration(signal):
+              selection = signal["interval_selection_fold_indices"]
+              calibration = signal["interval_calibration_fold_indices"]
+              mode = signal["interval_calibration_mode"]
+              assert selection and calibration
+              assert selection == sorted(set(selection))
+              assert calibration == sorted(set(calibration))
+              assert signal["interval_calibration_samples"] >= len(calibration)
+              assert "not independently calibrated" in signal["interval_method"]
+              if mode == "disjoint_rolling_folds":
+                  assert len(selection) >= 2
+                  assert len(calibration) >= 2
+                  assert set(selection).isdisjoint(calibration)
+              elif mode == "shared_selection_fallback":
+                  assert selection == calibration
+              else:
+                  raise AssertionError(f"unknown interval calibration mode: {mode}")
+
           def validate_interval_diagnostics(diagnostics, expected_samples):
               assert diagnostics["method"] == "empirical_coverage_of_precomputed_bounds_on_untouched_holdout"
               assert diagnostics["interval_score_method"] == "winkler_style_central_interval_score; descriptive_only"
@@ -397,6 +415,7 @@ jobs:
               previous_season_end = end
               assert set(seasonal_window["signals"]) == {"load", "solar", "wind", "price"}
               for seasonal_signal in seasonal_window["signals"].values():
+                  validate_interval_calibration(seasonal_signal)
                   assert seasonal_signal["data_provenance"] == "public_historical"
                   assert seasonal_signal["selection_backtest"]["horizon_hours"] == 168
                   assert seasonal_signal["selection_backtest"]["folds"] <= 12
@@ -446,6 +465,7 @@ jobs:
                   assert all(len(model["folds"]) == 4 for model in models.values())
 
               canonical_signal = canonical[signal]
+              validate_interval_calibration(canonical_signal)
               assert canonical_signal["data_provenance"] == "public_historical"
               holdout = canonical_signal["holdout_metrics"]
               assert holdout["samples"] == 168

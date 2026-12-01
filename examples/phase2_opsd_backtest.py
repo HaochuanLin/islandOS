@@ -486,7 +486,10 @@ def _canonical_prediction_report(
                 for point in result.points
             ],
             "interval_method": result.interval_method,
+            "interval_calibration_mode": result.interval_calibration_mode,
             "interval_calibration_samples": result.interval_calibration_samples,
+            "interval_selection_fold_indices": list(result.interval_selection_fold_indices),
+            "interval_calibration_fold_indices": list(result.interval_calibration_fold_indices),
             "limitations": list(result.limitations),
         }
     return {

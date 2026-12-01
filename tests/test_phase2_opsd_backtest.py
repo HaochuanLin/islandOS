@@ -74,6 +74,24 @@ def test_opsd_canonicalization_rejects_unknown_source_signal():
         _canonicalize_opsd_history(dataset)
 
 
+def test_canonical_report_exposes_disjoint_interval_calibration_when_history_allows():
+    report = _canonical_prediction_report(
+        _dataset(count=240),
+        forecast_horizon=6,
+        rolling_horizons=(1, 6),
+        max_rolling_folds=4,
+    )
+
+    for signal in report["signals"].values():
+        selection = signal["interval_selection_fold_indices"]
+        calibration = signal["interval_calibration_fold_indices"]
+        assert signal["interval_calibration_mode"] == "disjoint_rolling_folds"
+        assert len(selection) == 2
+        assert len(calibration) == 2
+        assert set(selection).isdisjoint(calibration)
+        assert signal["interval_calibration_samples"] == 48
+
+
 def test_holdout_metrics_handle_zero_denominator_without_inventing_wape():
     metrics = _score_holdout((0.0, 0.0), (1.0, -1.0))
 
