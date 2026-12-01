@@ -251,7 +251,10 @@ def _canonical_prediction_report(
         for signal_id, values in canonical_history.items()
     }
 
-    engine = PredictionEngine(include_ridge_candidate=True)
+    engine = PredictionEngine(
+        include_ridge_candidate=True,
+        separate_interval_calibration=True,
+    )
     bundle = forecast_site_signals(
         training_timestamps,
         training_history,
