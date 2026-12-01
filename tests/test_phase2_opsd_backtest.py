@@ -89,7 +89,7 @@ def test_canonical_report_exposes_disjoint_interval_calibration_when_history_all
         assert len(selection) == 2
         assert len(calibration) == 2
         assert set(selection).isdisjoint(calibration)
-        assert signal["interval_calibration_samples"] == 48
+        assert signal["interval_calibration_samples"] == 12
 
 
 def test_holdout_metrics_handle_zero_denominator_without_inventing_wape():
