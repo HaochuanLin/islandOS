@@ -61,7 +61,9 @@ def test_forecast_service_returns_aligned_reproducible_multi_signal_bundle():
 def test_bundle_digest_includes_disjoint_calibration_and_validation_scope():
     values = [float(index % 24) + (index % 5) * 0.1 for index in range(240)]
     request = ForecastBundleRequest((make_signal("load", "kW", values),))
-    service = ForecastService()
+    service = ForecastService(
+        PredictionEngine(separate_interval_calibration=True)
+    )
     bounded = service.forecast_bundle(
         request, initial_history=48, backtest_horizon=24, max_backtest_folds=4,
     )
@@ -75,6 +77,20 @@ def test_bundle_digest_includes_disjoint_calibration_and_validation_scope():
         result.interval_calibration_fold_indices
     )
     assert bounded.bundle_sha256 != exhaustive.bundle_sha256
+
+
+def test_default_forecast_service_keeps_all_sampled_folds_for_selection():
+    values = [float(index % 24) + (index % 5) * 0.1 for index in range(240)]
+    request = ForecastBundleRequest((make_signal("load", "kW", values),))
+    result = ForecastService().forecast_bundle(
+        request, initial_history=48, backtest_horizon=24, max_backtest_folds=4,
+    ).forecasts["load"]
+
+    assert result.interval_calibration_mode == "shared_selection"
+    assert result.interval_selection_fold_indices == (1, 3, 5, 8)
+    assert result.interval_calibration_fold_indices == (1, 3, 5, 8)
+    assert result.backtest.folds == 4
+    assert result.backtest.samples == 96
 
 
 def test_forecast_bundle_rejects_misaligned_history_or_target_grid():
