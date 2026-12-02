@@ -1,4 +1,5 @@
 """Tests for canonical-engine evaluation of public OPSD history."""
+import math
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
