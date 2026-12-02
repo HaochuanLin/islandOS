@@ -506,15 +506,62 @@ jobs:
               assert set(rolling) == {"1", "6", "24", "168"}
               selection_horizon_report = rolling.get(str(selection_horizon))
               if selection_horizon_report is not None:
-                  assert selection["fold_indices"] == (
-                      selection_horizon_report["evaluation_window"]["fold_indices"]
-                  )
                   selected_rolling = next(
                       item for item in selection_horizon_report["models"]
                       if item["model_id"] == canonical_signal["selected_model"]
                   )
-                  assert selection["mae"] == selected_rolling["mae"]
-                  assert selection["rmse"] == selected_rolling["rmse"]
+                  rolling_folds = {
+                      fold["fold_index"]: fold
+                      for fold in selected_rolling["fold_metrics"]
+                  }
+                  selection_indices = selection["fold_indices"]
+                  calibration_indices = canonical_signal[
+                      "interval_calibration_fold_indices"
+                  ]
+                  rolling_indices = selection_horizon_report[
+                      "evaluation_window"
+                  ]["fold_indices"]
+                  assert sorted(rolling_folds) == rolling_indices
+
+                  if canonical_signal["interval_calibration_mode"] == "disjoint_rolling_folds":
+                      assert set(selection_indices).isdisjoint(calibration_indices)
+                      assert set(selection_indices) | set(calibration_indices) == set(
+                          rolling_indices
+                      )
+                  else:
+                      assert selection_indices == calibration_indices
+                      assert selection_indices == rolling_indices
+
+                  for selection_fold in selection["fold_metrics"]:
+                      rolling_fold = rolling_folds[selection_fold["fold_index"]]
+                      assert selection_fold["train_samples"] == rolling_fold["train_samples"]
+                      assert selection_fold["samples"] == rolling_fold["samples"]
+                      for metric in (
+                          "mae",
+                          "rmse",
+                          "bias_predicted_minus_actual",
+                      ):
+                          assert math.isclose(
+                              selection_fold[metric],
+                              rolling_fold[metric],
+                              rel_tol=1e-9,
+                              abs_tol=1e-12,
+                          )
+
+                  for metric in (
+                      "mae",
+                      "rmse",
+                      "bias_predicted_minus_actual",
+                  ):
+                      expected_mean = sum(
+                          fold[metric] for fold in selection["fold_metrics"]
+                      ) / len(selection["fold_metrics"])
+                      assert math.isclose(
+                          selection[metric],
+                          expected_mean,
+                          rel_tol=1e-9,
+                          abs_tol=1e-12,
+                      )
               registered_candidates = {
                   "persistence",
                   "seasonal_naive",
