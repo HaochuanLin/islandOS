@@ -196,9 +196,17 @@ The OPSD report therefore sets `backtest_horizon` to the requested forecast
 horizon. When rolling validation is enabled, the same fold cap is passed to
 selection and to the per-horizon diagnostics; the report records the horizon,
 cap, and original fold indices. If the selection horizon is included in
-`rolling_horizons`, the selection and diagnostic fold indices and aggregate
-metrics must match. This keeps model selection, residual-based bands, and the
-reported comparison on one auditable evaluation scope.
+`rolling_horizons`, the selection folds are a subset of the full diagnostic
+folds. In `disjoint_rolling_folds` mode, selection and interval-calibration
+indices must be disjoint and their union must equal the full diagnostic fold
+set. Selection metrics are recomputed only from selection folds: MAE and bias
+are sample-weighted means, while RMSE is the square root of the
+sample-weighted mean squared fold RMSE. They must not be compared with the
+aggregate metric over all diagnostic folds, because that aggregate also
+contains the reserved calibration folds. In `shared_selection` mode, selection
+and calibration both use the full diagnostic fold set. This keeps model
+selection, residual-based bands, and the reported comparison on one auditable
+evaluation scope without conflating the two fold populations.
 
 ```python
 from islandos_core.forecast_signal_catalog import forecast_site_signals
