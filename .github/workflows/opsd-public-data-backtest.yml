@@ -548,17 +548,31 @@ jobs:
                               abs_tol=1e-12,
                           )
 
-                  for metric in (
-                      "mae",
-                      "rmse",
-                      "bias_predicted_minus_actual",
+                  selection_folds = selection["fold_metrics"]
+                  total_selection_samples = sum(
+                      fold["samples"] for fold in selection_folds
+                  )
+                  expected_mae = sum(
+                      fold["mae"] * fold["samples"] for fold in selection_folds
+                  ) / total_selection_samples
+                  expected_rmse = math.sqrt(
+                      sum(
+                          (fold["rmse"] ** 2) * fold["samples"]
+                          for fold in selection_folds
+                      ) / total_selection_samples
+                  )
+                  expected_bias = sum(
+                      fold["bias_predicted_minus_actual"] * fold["samples"]
+                      for fold in selection_folds
+                  ) / total_selection_samples
+                  for metric, expected in (
+                      ("mae", expected_mae),
+                      ("rmse", expected_rmse),
+                      ("bias_predicted_minus_actual", expected_bias),
                   ):
-                      expected_mean = sum(
-                          fold[metric] for fold in selection["fold_metrics"]
-                      ) / len(selection["fold_metrics"])
                       assert math.isclose(
                           selection[metric],
-                          expected_mean,
+                          expected,
                           rel_tol=1e-9,
                           abs_tol=1e-12,
                       )
