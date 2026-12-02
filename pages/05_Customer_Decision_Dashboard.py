@@ -10,6 +10,7 @@ from dataclasses import asdict
 import hashlib
 import html
 import json
+import math
 
 import pandas as pd
 import streamlit as st
@@ -59,6 +60,45 @@ from islandos_core.operator_decision import (
     build_operator_decision_record,
     verify_operator_decision_record,
 )
+
+
+def _grid_first_reference_caption(
+    result_view: dict, fallback_currency: str | None
+) -> str | None:
+    """Explain the reference cost only when the existing comparison is valid.
+
+    The three amounts come from the run-result view model; this function never
+    recomputes the difference. Missing, non-numeric, non-finite or non-positive
+    data returns ``None`` so the caller can keep the existing withholding copy.
+    """
+    if not (
+        result_view.get("service_equivalent") is True
+        and result_view.get("cost_comparison_valid") is True
+    ):
+        return None
+    reference = result_view.get("grid_first_estimated_24h_energy_cost")
+    battery = result_view.get("estimated_24h_energy_cost")
+    difference = result_view.get("cost_reduction_vs_grid_first")
+    currency = result_view.get("currency") or fallback_currency
+    values = (reference, battery, difference)
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+        for value in values
+    ):
+        return None
+    if float(difference) <= 0:
+        return None
+    if not isinstance(currency, str) or not currency.strip():
+        return None
+    return (
+        f"Modeled 24-hour energy cost: {reference:,.2f} {currency.strip()} "
+        f"grid-first reference vs {battery:,.2f} {currency.strip()} Battery First "
+        f"— {difference:,.2f} {currency.strip()} lower under the same modeled service. "
+        "This is an estimate, not a measured or guaranteed customer saving."
+    )
+
 
 st.set_page_config(
     page_title="IslandOS | Customer Decision Dashboard",
@@ -358,11 +398,14 @@ try:
                       f"{saving:,.2f} {result_view['currency'] or currency}" if saving is not None else "Not available")
         else:
             m4.metric("Customer savings claim", "Withheld")
+    reference_caption = _grid_first_reference_caption(result_view, currency)
     if not result_view["service_equivalent"]:
         st.warning(
             "The recommended policy does not deliver service equivalent to the grid-first "
             "reference. A cost reduction is therefore not presented as customer savings."
         )
+    elif reference_caption is not None:
+        st.caption(reference_caption)
     else:
         st.caption(
             "The cost difference is a modeled estimate under identical service in this "

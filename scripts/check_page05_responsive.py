@@ -58,6 +58,11 @@ EXPECTED_VALUES = (
     "8.5 years",
     "32,825 USD",
 )
+EXPECTED_REFERENCE_CAPTION = (
+    "Modeled 24-hour energy cost: 35.07 USD grid-first reference vs "
+    "24.52 USD Battery First — 10.55 USD lower under the same modeled service. "
+    "This is an estimate, not a measured or guaranteed customer saving."
+)
 PAGE_PATH = "/Customer_Decision_Dashboard"
 MAX_LABEL_LINE_END = re.compile(r"[-\u2010\u2011\u2012\u2013\u2014]$")
 GRID_PHRASE = "grid-first"
@@ -164,8 +169,32 @@ def group_rows(cards: list[dict], tolerance: int = 8) -> list[list[dict]]:
     return rows
 
 
-def check_layout(labels: list[dict], values: list[dict], width: int) -> list[str]:
+def check_layout(
+    labels: list[dict],
+    values: list[dict],
+    width: int,
+    reference_caption: dict | None,
+    page_overflow: float,
+) -> list[str]:
     failures: list[str] = []
+    if page_overflow > 1:
+        failures.append(f"page has horizontal overflow: {page_overflow}px")
+    if reference_caption is None:
+        failures.append("reference-cost caption is missing")
+    else:
+        if reference_caption["text"] != EXPECTED_REFERENCE_CAPTION:
+            failures.append(
+                "reference-cost caption changed: " + repr(reference_caption["text"])
+            )
+        if reference_caption["scroll_width"] > reference_caption["client_width"] + 1:
+            failures.append("reference-cost caption overflows horizontally")
+        if reference_caption["rect_right"] > reference_caption["viewport_width"] + 1:
+            failures.append("reference-cost caption extends past the viewport")
+        if reference_caption["font_size"] < 12.0:
+            failures.append(
+                f"reference-cost caption font below 12 px: "
+                f"{reference_caption['font_size']}"
+            )
     if len(labels) != len(EXPECTED_LABELS):
         failures.append(f"expected 8 metric labels, found {len(labels)}")
     if len(values) != len(EXPECTED_VALUES):
@@ -282,9 +311,38 @@ def main() -> int:
                 # Streamlit's own layout settling after a resize, not a reload.
                 session.wait_for_timeout(500)
                 measured = app.evaluate(DOM_JS)
-                width_failures = check_layout(
-                    measured["labels"], measured["values"], width
+                caption_locator = app.get_by_text(EXPECTED_REFERENCE_CAPTION, exact=True)
+                caption_count = caption_locator.count()
+                reference_caption = None
+                if caption_count:
+                    reference_caption = caption_locator.first.evaluate(
+                        """el => {
+                          const rect = el.getBoundingClientRect();
+                          const style = getComputedStyle(el);
+                          return {
+                            text: el.innerText.replace(/\\s+/g, ' ').trim(),
+                            client_width: el.clientWidth,
+                            scroll_width: el.scrollWidth,
+                            rect_right: rect.right,
+                            viewport_width: window.innerWidth,
+                            font_size: parseFloat(style.fontSize),
+                          };
+                        }"""
+                    )
+                page_overflow = session.evaluate(
+                    "() => document.documentElement.scrollWidth - window.innerWidth"
                 )
+                width_failures = check_layout(
+                    measured["labels"],
+                    measured["values"],
+                    width,
+                    reference_caption,
+                    page_overflow,
+                )
+                if caption_count > 1:
+                    width_failures.append(
+                        f"expected one reference-cost caption, found {caption_count}"
+                    )
                 failures.extend(f"{width}px: {message}" for message in width_failures)
 
                 snapshot = None
@@ -308,6 +366,8 @@ def main() -> int:
                         "failures": width_failures,
                         "labels": measured["labels"],
                         "values": measured["values"],
+                        "reference_caption": reference_caption,
+                        "page_overflow": page_overflow,
                         "screenshot": snapshot,
                     }
                 )
