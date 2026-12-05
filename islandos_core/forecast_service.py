@@ -64,6 +64,7 @@ class ForecastService:
         backtest_horizon: int = 24,
         season_length: int = 24,
         confidence_level: float = 0.90,
+        max_backtest_folds: int | None = None,
     ) -> ForecastBundleResult:
         if not isinstance(request, ForecastBundleRequest):
             raise TypeError("request must be a ForecastBundleRequest")
@@ -85,6 +86,7 @@ class ForecastService:
                 backtest_horizon=backtest_horizon,
                 season_length=season_length,
                 confidence_level=confidence_level,
+                max_backtest_folds=max_backtest_folds,
             )
             units[signal_request.signal_id] = signal_request.unit
 
@@ -98,8 +100,33 @@ class ForecastService:
                     "unit": units[signal_id],
                     "model_id": result.model_id,
                     "model_version": result.model_version,
+                    "data_provenance": result.data_provenance,
                     "input_history_sha256": result.input_history_sha256,
                     "confidence_level": result.confidence_level,
+                    "interval_method": result.interval_method,
+                    "interval_calibration_mode": result.interval_calibration_mode,
+                    "interval_calibration_samples": result.interval_calibration_samples,
+                    "interval_selection_fold_indices": list(result.interval_selection_fold_indices),
+                    "interval_calibration_fold_indices": list(result.interval_calibration_fold_indices),
+                    "backtest": {
+                        "folds": result.backtest.folds,
+                        "samples": result.backtest.samples,
+                        "mae": result.backtest.mae,
+                        "rmse": result.backtest.rmse,
+                        "wape_percent": result.backtest.wape_percent,
+                        "bias_predicted_minus_actual": result.backtest.bias_predicted_minus_actual,
+                        "fold_metrics": [
+                            {
+                                "fold_index": fold.fold_index,
+                                "train_samples": fold.train_samples,
+                                "samples": fold.samples,
+                                "mae": fold.mae,
+                                "rmse": fold.rmse,
+                                "bias_predicted_minus_actual": fold.bias_predicted_minus_actual,
+                            }
+                            for fold in result.backtest.fold_metrics
+                        ],
+                    },
                     "points": [
                         {
                             "timestamp_utc": point.timestamp.astimezone(timezone.utc).isoformat(),
@@ -123,7 +150,8 @@ class ForecastService:
             limitations=(
                 "Signals are forecast independently; cross-signal causal or multivariate effects are not learned.",
                 "Every signal must have complete, regular, timestamp-aligned history; missing values are not imputed.",
-                "Built-in candidates are statistical baselines, not trained AI models.",
+                "The default candidates are transparent baselines; univariate Ridge is opt-in for controlled evaluation. "
+                "Signals are still forecast independently.",
                 "Historical backtest performance does not establish future accuracy or site-wide operational suitability.",
                 "The bundle is decision-support evidence and does not issue equipment commands.",
             ),

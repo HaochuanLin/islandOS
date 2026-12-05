@@ -40,7 +40,57 @@ The holdout is the final contiguous 20% of the supplied history. The model is tr
 - No missing-value imputation, clipping of source observations, or silent unit conversion is performed.
 - Non-negative forecasts are clipped at zero; negative-price signals must be explicitly allowed by omitting them from `non_negative_signals`.
 
-## Forecast-to-planning hand-off
+## Legacy forecast-to-planning compatibility contract
+
+The example below documents the `ForecastBundle` compatibility path in
+`islandos_core/forecast_contract.py`. It is not the return type of the
+canonical site-signal catalog described later in this document.
+
+For new site-forecast work, use one of these canonical entry points:
+
+- `forecast_site_signals(...)` returns a `SiteForecastBundle`; its
+  `planning` field is a validated `PlanningForecast`.
+- `CanonicalForecastRuntime.prepare(...)` accepts a typed
+  `ForecastBundleRequest` and returns the same `PlanningForecast` contract.
+
+The canonical contract is implemented by
+`islandos_core/canonical_runtime.py`. It carries:
+
+- One shared, UTC-normalised target timestamp grid.
+- Read-only point-value, lower-bound, and upper-bound mappings.
+- Explicit units and selected model IDs for each required signal.
+- A bundle digest and per-signal input-history digests.
+- An explicit per-signal data provenance class.
+- Per-signal validation metrics and the exact rolling folds used for model selection.
+- Interval method, nominal level, calibration sample count, and whether calibration folds are disjoint from selection.
+- Limitations inherited from the forecast service.
+
+The adapter rejects missing required signals, unit mismatches, unequal
+horizons, misaligned or non-hourly timestamps, malformed provenance digests,
+non-finite values, and bounds that do not contain the point forecast. The
+caller supplies the exact signal allow-list and expected units; extra signals
+are not silently promoted into a planning request.
+
+Each forecast also carries one explicit data provenance class: `synthetic_demo`,
+`public_historical`, `measured_site`, or `unspecified`. The default is
+`unspecified`; the engine never infers measured-site status from an upload,
+filename, or realistic-looking values. The OPSD evaluator explicitly marks its
+regional history `public_historical`, and the synthetic optimizer demo explicitly
+marks its fixtures `synthetic_demo`. `PlanningForecast` preserves this class per
+signal alongside the history digest, so a later optimizer adapter can retain the
+evidence boundary without guessing.
+
+`islandos_core/forecast_optimizer_adapter.py` currently consumes the older
+`ForecastBundle` type. It does not yet accept `PlanningForecast`, and there
+is no automatic conversion between these two paths. Do not cast one contract
+to the other or manually copy arrays around this boundary. A later integration
+phase must add a typed adapter and test exact timestamp alignment, unit
+semantics, required-signal selection, provenance preservation, physical
+constraints, and service-equivalent economic comparisons. This document does
+not claim that the canonical prediction engine is already connected to the
+physical optimizer.
+
+## Legacy ForecastBundle adapter example
 
 A validated, policy-free hand-off is available in `islandos_core/forecast_contract.py`:
 
@@ -59,7 +109,7 @@ This is a data contract only: it does not choose equipment schedules, optimize c
 
 ## Uncertainty and interpretation
 
-The displayed bounds are a simple empirical planning band: forecast ± the 90th percentile of absolute errors from the chronological holdout. They are not a calibrated probabilistic prediction interval and do not guarantee coverage. Forecast errors may grow with horizon, especially under recursive autoregression; the current band does not model horizon-dependent uncertainty.
+The displayed bounds are descriptive empirical planning bands, not calibrated probability intervals. By default, `PredictionEngine` uses all sampled rolling-origin folds for candidate selection and reuses those same residuals for the band (`shared_selection`). This preserves the established application forecast-selection behavior; adding a Phase 2 calibration experiment must not silently change customer-facing schedules or their economic baselines. For independent evaluation, construct `PredictionEngine(separate_interval_calibration=True)`. When at least four complete folds are available, that mode reserves the later 20% of deterministically sampled folds (at least two) for interval residuals and uses only the earlier folds for candidate selection. The selected model is replayed on those later calibration folds with fold-local expanding histories. With fewer than four sampled folds, it falls back to `shared_selection`. The exact selection and calibration fold indices are carried into the forecast result, bundle digest, and PlanningForecast quality evidence. The OPSD public-history evaluator explicitly opts into disjoint calibration; the default application and optimizer path does not. Disjoint residuals avoid directly ranking candidates with the calibration folds, but they are not split conformal calibration: rolling windows are serially dependent, the data may be non-stationary, and no probabilistic coverage guarantee is claimed. The OPSD evaluator now reports `holdout_interval_diagnostics` against the untouched final chronological holdout and each seasonal holdout. It records observed coverage, the gap from the nominal level, lower/upper misses, mean width, a Winkler-style mean interval score, and lead-time buckets (1–24, 25–72, and 73+ hours where present). The interval score adds a penalty of `2 / (1 - nominal_coverage)` times the distance of an observation outside either bound to the interval width. It therefore exposes the width-versus-miss trade-off; compare it only within the same signal and unit, not across different signals. It remains a descriptive score for the existing empirical bands, not a probability-calibration guarantee. Holdout actuals are used only after the forecast and bounds are fixed. These measurements are independent holdout diagnostics, not proof that the band is calibrated or probabilistic. Forecast errors may grow with horizon; inspect the lead-time buckets rather than assuming a constant-width band is adequate.
 
 A model winning on one supplied history is not proof of future skill. Evaluation must use representative data, compare against baselines, inspect seasonal and stress periods, and repeat across multiple chronological windows. Synthetic data validates software behavior only.
 
@@ -68,17 +118,18 @@ A model winning on one supplied history is not proof of future skill. Evaluation
 - No external weather, market, outage, or calendar covariates yet.
 - No deep learning or large pretrained time-series model.
 - No automatic model deployment or continuous online learning.
-- No dispatch optimizer, forecast-to-optimizer closed loop, or autonomous control in this phase; only the validated data hand-off is defined.
+- No canonical `PlanningForecast`-to-optimizer adapter or forecast-driven closed loop in this phase; the planner contract is defined, but the current physical optimizer adapter still consumes the legacy `ForecastBundle` path.
 - No live telemetry ingestion, equipment command, or autonomous control.
 - No claim of measured customer savings or site accuracy.
 
 ## Next engineering gates
 
-1. Run the OPSD adapter and CLI on a complete, provenance-documented public historical interval; inspect data quality and rolling-origin scores.
-2. Use `evaluate_signal_rolling(...)` to compare the actual built-in persistence, seasonal-naive, and ridge candidates at multiple horizons; review stability across folds before changing automatic promotion.
-3. Add exogenous covariates only where timestamp alignment and availability-at-decision-time are proven.
-4. Integrate the validated planning input with the physical evaluator in the subsequent integration phase, then compare forecast-driven decisions against a transparent baseline.
-5. Promote a model only when it consistently beats transparent baselines on relevant held-out data and stress cases.
+1. Complete and inspect the AT / DE_LU OPSD reports with repeated meteorological-season holdouts; verify source digests, training-prefix digests, common candidate accounting, and non-overlap with the final holdout.
+2. Re-run and inspect AT / DE_LU reports using the disjoint rolling calibration split; compare seasonal and lead-time coverage, interval width, and directional misses. If under-coverage remains, evaluate a lead-specific or regime-aware calibration method on separate data. Do not promote empirical holdout coverage into a probabilistic guarantee.
+3. Review MAE, RMSE, signed bias, and candidate stability by signal, season, and horizon before considering any model-promotion policy. Do not use one annual aggregate score as a substitute for seasonal evidence.
+4. Add exogenous covariates only where timestamp alignment and availability-at-decision-time are proven.
+5. In the subsequent integration phase, add a typed adapter from `PlanningForecast` to the physical evaluator, then compare forecast-driven decisions against a transparent baseline without weakening service constraints.
+6. Promote a model only when it consistently beats transparent baselines on relevant held-out data and stress cases.
 
 
 ## Canonical site signal catalog
@@ -131,11 +182,31 @@ claim that every signal has site-trained or externally validated model skill.
 ### Model evaluation and replacement
 
 `forecast_site_signals` accepts an optional `PredictionEngine`. The default
-engine registers the built-in seasonal-naive, recent-mean, and linear-trend
-candidates, ranks them using rolling-origin replay, and selects the lowest-error
-eligible candidate independently for each signal. A customer or integrator can
+By default the engine registers persistence, 24-hour seasonal-naive, recent-mean,
+and linear-trend candidates. A separate univariate Ridge candidate can be
+registered explicitly for controlled evaluation; it is not enabled in the
+application default path until its comparative evidence is reviewed. The engine
+ranks the candidates that were explicitly registered using rolling-origin replay. A customer or integrator can
 supply a separately configured engine with one or more registered candidates;
 the selected model ID/version and input-history digest remain in each result.
+
+For a requested forecast horizon, model selection must use the same validation
+horizon rather than silently ranking a 168-hour forecast with 24-hour errors.
+The OPSD report therefore sets `backtest_horizon` to the requested forecast
+horizon. When rolling validation is enabled, the same fold cap is passed to
+selection and to the per-horizon diagnostics; the report records the horizon,
+cap, and original fold indices. If the selection horizon is included in
+`rolling_horizons`, the selection folds are a subset of the full diagnostic
+folds. In `disjoint_rolling_folds` mode, selection and interval-calibration
+indices must be disjoint and their union must equal the full diagnostic fold
+set. Selection metrics are recomputed only from selection folds: MAE and bias
+are sample-weighted means, while RMSE is the square root of the
+sample-weighted mean squared fold RMSE. They must not be compared with the
+aggregate metric over all diagnostic folds, because that aggregate also
+contains the reserved calibration folds. In `shared_selection` mode, selection
+and calibration both use the full diagnostic fold set. This keeps model
+selection, residual-based bands, and the reported comparison on one auditable
+evaluation scope without conflating the two fold populations.
 
 ```python
 from islandos_core.forecast_signal_catalog import forecast_site_signals
@@ -146,6 +217,29 @@ engine.register(MyForecastCandidate())  # implements model_id, version, predict(
 bundle = forecast_site_signals(timestamps, history, units, horizon=24, engine=engine)
 selected = bundle.results["pv_power_kw"].model_id
 ```
+
+The optional canonical `PredictionEngine` candidate is registered as
+`ridge_autoregressive_lag_only` and is intentionally distinct from the
+`ridge_autoregressive` timestamp-aware implementation in the older
+`forecast_engine.py` path. It is enabled explicitly in the OPSD evaluation CLI,
+not in the default application engine. It uses lag features 1, 2, 3 and the configured
+`season_length`, standardises features using only the current training history,
+and fits an L2-regularised least-squares model. Each rolling fold refits from
+that fold's training prefix, then forecasts recursively. The selected candidate
+is refit on the full pre-holdout history for the final forecast. The model does
+not use calendar, weather, market, or other signal covariates; it is univariate.
+Its alpha value is included in the registered model version. Insufficient
+history or an invalid/non-finite output makes the candidate ineligible rather
+than silently repairing its forecast. The legacy and canonical Ridge scores
+must remain separate because their feature sets and evaluation paths differ.
+
+For audit reports, `PredictionEngine.evaluate_candidates_detailed(...)`
+returns both the ranked eligible candidates and an explicit reason for every
+registered candidate excluded by the signal or output contract.
+The existing `evaluate_candidates(...)` method remains a compatibility wrapper
+that returns only the ranked metrics tuple. Public-data reports use the detailed
+form so a candidate cannot disappear from a rolling comparison without an
+explanation.
 
 Candidate registration is a software extension point, not automatic model
 promotion to production. Candidate suitability still depends on representative

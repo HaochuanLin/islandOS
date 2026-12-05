@@ -21,6 +21,7 @@ from .prediction_engine import (
     PredictionEngine,
     PredictionResult,
     SignalObservation,
+    FORECAST_DATA_PROVENANCE_CLASSES,
 )
 
 
@@ -120,6 +121,8 @@ def forecast_site_signals(
     backtest_horizon: int = 24,
     season_length: int = 24,
     confidence_level: float = 0.90,
+    max_backtest_folds: int | None = None,
+    data_provenance: Mapping[str, str] | None = None,
 ) -> SiteForecastBundle:
     """Forecast multiple site domains through one replaceable candidate engine.
 
@@ -133,6 +136,29 @@ def forecast_site_signals(
         raise ValueError("history must be a non-empty mapping of site signals")
     if not isinstance(units, Mapping) or set(history) != set(units):
         raise ValueError("history and units must contain exactly the same signal names")
+    if data_provenance is None:
+        provenance_by_signal: dict[str, str] = {}
+    elif not isinstance(data_provenance, Mapping):
+        raise ValueError("data_provenance must be a signal-to-class mapping")
+    else:
+        if any(not isinstance(key, str) or not key.strip() for key in data_provenance):
+            raise ValueError("data_provenance signal IDs must be non-empty strings")
+        unknown_provenance = set(data_provenance) - set(history)
+        if unknown_provenance:
+            raise ValueError(
+                "data_provenance contains unknown signal IDs: "
+                + ", ".join(sorted(unknown_provenance))
+            )
+        invalid_provenance = {
+            signal_id: value for signal_id, value in data_provenance.items()
+            if not isinstance(value, str) or value not in FORECAST_DATA_PROVENANCE_CLASSES
+        }
+        if invalid_provenance:
+            raise ValueError(
+                "data_provenance contains an unsupported source class for: "
+                + ", ".join(sorted(invalid_provenance))
+            )
+        provenance_by_signal = dict(data_provenance)
     if isinstance(horizon, bool) or not isinstance(horizon, int) or not 1 <= horizon <= 168:
         raise ValueError("horizon must be an integer from 1 to 168 hours")
     if isinstance(backtest_horizon, bool) or not isinstance(backtest_horizon, int) or backtest_horizon < 1:
@@ -175,6 +201,7 @@ def forecast_site_signals(
             history=observations,
             target_timestamps=targets,
             non_negative=non_negative,
+            data_provenance=provenance_by_signal.get(signal_id, "unspecified"),
         ))
 
     bundle = ForecastService(predictor).forecast_bundle(
@@ -182,6 +209,7 @@ def forecast_site_signals(
         backtest_horizon=backtest_horizon,
         season_length=season_length,
         confidence_level=confidence_level,
+        max_backtest_folds=max_backtest_folds,
     )
     results = dict(bundle.forecasts)
     # Enforce the canonical planner contract on the same forecast bundle used by
