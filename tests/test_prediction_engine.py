@@ -67,6 +67,26 @@ class TestPredictionEngine(unittest.TestCase):
             [3.0, 3.0, 3.0, 3.0],
         )
 
+    def test_forecast_request_rejects_mutable_history_container(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        history = [
+            SignalObservation(start + timedelta(hours=index), float(index))
+            for index in range(3)
+        ]
+        targets = (start + timedelta(hours=3),)
+        with self.assertRaisesRegex(ValueError, "history must be an immutable tuple"):
+            ForecastRequest("load", "kW", history, targets)
+
+    def test_forecast_request_rejects_mutable_target_container(self):
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        history = tuple(
+            SignalObservation(start + timedelta(hours=index), float(index))
+            for index in range(3)
+        )
+        targets = [start + timedelta(hours=3)]
+        with self.assertRaisesRegex(ValueError, "target_timestamps must be an immutable tuple"):
+            ForecastRequest("load", "kW", history, targets)
+
     def test_forecast_provenance_is_validated_and_bound_into_history_digest(self):
         values = [10.0 + float(index % 24) for index in range(96)]
         engine = PredictionEngine()
