@@ -62,6 +62,13 @@ class ForecastRequest:
         ):
             allowed = ", ".join(sorted(FORECAST_DATA_PROVENANCE_CLASSES))
             raise ValueError(f"data_provenance must be one of: {allowed}")
+        # Frozen dataclasses do not freeze caller-owned lists. Require tuples so
+        # validated inputs cannot be mutated after construction and invalidate
+        # history digests, bundle identities, or reproducible forecast results.
+        if not isinstance(self.history, tuple):
+            raise ValueError("history must be an immutable tuple of SignalObservation records")
+        if not isinstance(self.target_timestamps, tuple):
+            raise ValueError("target_timestamps must be an immutable tuple")
         if len(self.history) < 3:
             raise ValueError("at least three historical observations are required")
         if not self.target_timestamps:
