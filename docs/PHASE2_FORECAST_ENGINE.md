@@ -244,3 +244,18 @@ explanation.
 Candidate registration is a software extension point, not automatic model
 promotion to production. Candidate suitability still depends on representative
 chronological backtests, data quality, and site-specific review.
+
+## Verification protocol — 2026-12-10 rerun
+
+The current PR head has passed its PR-triggered checks, but its most recent inspected AT / DE_LU public-data artifacts predate the current head. A documentation-only push to this file is intentionally used to rerun the path-filtered OPSD workflow against the exact current branch revision; it does not change forecasting code or upgrade the evidence status by itself.
+
+When inspecting that run, keep the following populations separate:
+
+- **Candidate selection folds:** only these folds may determine the selected model and selection metrics.
+- **Interval-calibration folds:** in `disjoint_rolling_folds` mode these must be disjoint from selection folds; they are used to form descriptive empirical bands, not to rank candidates.
+- **Final chronological holdout:** this remains untouched until the forecast and bounds are fixed.
+- **Seasonal holdouts:** each must use only pre-window history for selection and must not overlap the final chronological holdout.
+
+For each region and signal, inspect MAE, RMSE, signed bias, WAPE where defined, lower/upper miss counts, observed coverage, mean interval width, Winkler-style interval score, and the 1–24 / 25–72 / 73+ hour buckets. Record sample counts and exact UTC boundaries beside every metric. Do not compare raw errors across different units or scales; compare candidate metrics only on identical timestamps and horizons. A lower interval score is meaningful only for the same signal, unit, nominal level, and evaluation population.
+
+Do not promote a candidate based on one region, one season, or the final 168-hour window. A promotion decision requires repeated improvement over transparent baselines across relevant seasonal and lead-time holdouts, with signed-error behavior and interval misses reviewed explicitly. If evidence is mixed, retain the simpler baseline and document the uncertainty. OPSD country/control-area aggregates remain public historical evidence, not measured-site validation, and none of these metrics establish customer savings or dispatch feasibility.
