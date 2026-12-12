@@ -45,16 +45,9 @@ These are country/control-area aggregates, not site measurements. Units are pres
 
 Coverage above is reported for the untouched final holdout only. It is descriptive empirical-band coverage, not a probabilistic guarantee.
 
-## Important schema inconsistency — Phase 2 blocker
+## Schema parity status
 
-The two successful regional jobs did **not** emit the same report schema:
-
-- AT `report.json` exposes the older shape: top-level signal fields such as `holdout_mae`, `holdout_rmse`, `holdout_bias`, `baseline_metrics`, and `residual_abs_error_p90`. It has no canonical rolling-fold / seasonal-holdout diagnostic structure.
-- DE_LU `report.json` exposes the canonical shape: `canonical_prediction_service`, `rolling_validation`, per-signal `holdout_metrics`, `holdout_interval_diagnostics`, disjoint selection/calibration fold indices, and seasonal holdouts.
-
-Consequently, the green workflow proves both regional jobs exited successfully, but does **not** prove equivalent canonical evaluation was performed for AT and DE_LU. In particular, AT cannot be used as evidence for the documented disjoint calibration, seasonal holdout, or lead-time diagnostics.
-
-This discrepancy should be resolved before treating the two-region Phase 2 quality gate as met. Inspect the regional CLI/workflow arguments and ensure both regions call the same canonical evaluator and serialize the same versioned report schema. Add a test asserting required top-level keys and required per-signal fields for both region configurations. If the legacy AT path is intentional, label it explicitly in the workflow and summary rather than presenting it as equivalent to the canonical evaluation.
+The original report's schema concern is superseded by the direct Run #98 artifact reinspection below. Both regional reports use the canonical schema.
 
 ## Interpretation and remaining limits
 
@@ -63,3 +56,58 @@ This discrepancy should be resolved before treating the two-region Phase 2 quali
 - Public historical aggregates do not establish measured-site forecast accuracy, dispatch feasibility, reliability improvement, or customer savings.
 - Mixed model winners and material signed bias mean Ridge must remain an evaluated candidate, not a default-model promotion.
 - Phase 2 remains open pending schema parity, repeated seasonal/lead-time evidence for both regions, and a typed, tested forecast-to-optimizer boundary.
+
+
+## Correction after direct artifact reinspection — 2026-12-12
+
+The two ZIPs listed above were re-downloaded from OPSD workflow #98 and their SHA-256 digests were recomputed from the downloaded bytes. The earlier "Important schema inconsistency" section above is **incorrect**: it described an earlier inspection error, not the contents of these artifacts. Both Run #98 reports use the same canonical top-level schema and both contain the canonical PredictionEngine evaluation, four seasonal holdouts, and per-signal interval diagnostics. This correction supersedes that section.
+
+### Exact artifact verification
+
+- Workflow: [OPSD public regional forecast backtest #98](https://github.com/HaochuanLin/islandOS/actions/runs/48469199605)
+- Evaluated HEAD: `fec63921d98354f519270c9cb675d735a7b86cb6`
+- Full Python suite, AT and DE_LU jobs: all completed successfully.
+- AT artifact ID `16364173601`, 506,770 bytes, SHA-256 `b4cb834015ecc6c918c688ba335bc72f2070b5737c64345253a21d99f036fd58`.
+- DE_LU artifact ID `16364489178`, 537,884 bytes, SHA-256 `91c1207e23d18dc7babeb300ec66a250d330887a3f2d9a93baf9823f0f11a07c`.
+- The independently computed ZIP hashes match the GitHub artifact digests.
+- Both reports contain `canonical_prediction_service`, `rolling_validation`, `signals`, `data_provenance`, and `evaluation_scope`; each has four seasonal holdout windows.
+- Both selected histories contain 8,734 hourly observations and are labelled public historical regional aggregates, not site telemetry.
+
+### Final 168-hour holdout
+
+| Region | Signal | Selected model | MAE | RMSE | Bias (prediction − actual) |
+|---|---|---|---:|---:|---:|
+| AT | Load | Seasonal Naive | 817.79 MW | 1,098.64 MW | +758.84 MW |
+| AT | Solar | Seasonal Naive | 40.46 MW | 82.01 MW | −39.32 MW |
+| AT | Wind | Persistence | 488.10 MW | 639.31 MW | −264.20 MW |
+| AT | Price | Ridge autoregressive | 8.67 EUR/MWh | 10.78 EUR/MWh | +6.01 EUR/MWh |
+| DE_LU | Load | Ridge autoregressive | 5,602.17 MW | 6,780.80 MW | −4,035.09 MW |
+| DE_LU | Solar | Seasonal Naive | 1,815.38 MW | 3,999.63 MW | −742.70 MW |
+| DE_LU | Wind | Persistence | 10,869.35 MW | 13,057.29 MW | −5,472.31 MW |
+| DE_LU | Price | Seasonal Naive | 12.25 EUR/MWh | 16.44 EUR/MWh | +5.61 EUR/MWh |
+
+These are final-holdout errors on geographically aggregated OPSD histories. Raw MAE is not comparable across signals or regions without accounting for unit and scale.
+
+### Empirical interval coverage
+
+Nominal level is 90%; coverage is descriptive on the untouched final holdout, not a probabilistic guarantee.
+
+| Signal | AT final coverage | DE_LU final coverage |
+|---|---:|---:|
+| Load | 88.69% | 100.00% |
+| Solar | 87.50% | 61.31% |
+| Wind | 100.00% | 97.62% |
+| Price | 100.00% | 94.64% |
+
+Seasonal holdouts also reveal substantial regime dependence:
+
+- AT wind summer 2015: 16.07%; AT price autumn 2015: 68.45%.
+- DE_LU price winter 2020: 42.26%; DE_LU load summer 2019: 64.88%.
+
+The low solar and seasonal price/wind coverage should remain explicit blockers for operational use. Wider bands alone are not a solution unless their width and resulting decision costs are evaluated.
+
+### Current interpretation
+
+The report-schema parity issue is resolved for Run #98; it must not remain listed as an open blocker. The remaining evidence gaps are substantive: only one final 168-hour chronological holdout per region, limited annual source windows, substantial seasonal under-coverage, and no measured-site validation. Ridge wins only selected signal/region combinations and is not consistently dominant. Keep it opt-in.
+
+No customer-site accuracy, dispatch feasibility, reliability improvement, deployment, or customer savings are established. Phase 2 remains open pending repeated independent chronological windows, stronger seasonal/lead-time evaluation, and a typed, tested forecast-to-optimizer boundary.
