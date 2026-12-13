@@ -259,3 +259,19 @@ When inspecting that run, keep the following populations separate:
 For each region and signal, inspect MAE, RMSE, signed bias, WAPE where defined, lower/upper miss counts, observed coverage, mean interval width, Winkler-style interval score, and the 1–24 / 25–72 / 73+ hour buckets. Record sample counts and exact UTC boundaries beside every metric. Do not compare raw errors across different units or scales; compare candidate metrics only on identical timestamps and horizons. A lower interval score is meaningful only for the same signal, unit, nominal level, and evaluation population.
 
 Do not promote a candidate based on one region, one season, or the final 168-hour window. A promotion decision requires repeated improvement over transparent baselines across relevant seasonal and lead-time holdouts, with signed-error behavior and interval misses reviewed explicitly. If evidence is mixed, retain the simpler baseline and document the uncertainty. OPSD country/control-area aggregates remain public historical evidence, not measured-site validation, and none of these metrics establish customer savings or dispatch feasibility.
+
+## Lead-time interval limitation and next validation gate
+
+The current forecast output uses **one scalar absolute-error radius per signal and forecast run**. In disjoint-calibration mode, absolute residuals from all reserved calibration-fold positions are pooled to estimate that radius, and the same radius is applied to every target timestamp in the requested horizon. The OPSD report's 1–24, 25–72, and 73+ hour buckets are diagnostic slices of the resulting errors; they do **not** mean the emitted forecast bounds are lead-time-specific.
+
+This distinction matters operationally: a wide pooled band can overstate uncertainty at short lead times while still under-covering longer leads, or conceal a seasonal/regime failure behind an acceptable aggregate. The observed seasonal under-coverage in the public regional reports is not repaired by merely reporting lead-time buckets.
+
+A lead-time-aware interval experiment should remain a separate Phase 2 evaluation change and must:
+
+1. Estimate bucket-specific radii using calibration folds only, never final or seasonal holdout actuals.
+2. Define minimum calibration sample counts per bucket and an explicit, reported fallback when a bucket is too sparse (for example, the pooled calibration radius).
+3. Record the radius, sample count, and fallback status per lead-time bucket in the report and forecast quality metadata.
+4. Keep model-selection folds, interval-calibration folds, and untouched evaluation windows disjoint under the existing protocol.
+5. Compare coverage, mean width, and Winkler-style score by signal, season, and lead-time bucket against the current pooled-radius method.
+
+Until that experiment is implemented and evaluated, describe emitted bounds as pooled empirical planning bands, not lead-time-calibrated intervals. Do not use the diagnostic buckets as evidence that the current bounds adapt to forecast horizon.
