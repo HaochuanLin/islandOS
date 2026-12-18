@@ -275,3 +275,35 @@ A lead-time-aware interval experiment should remain a separate Phase 2 evaluatio
 5. Compare coverage, mean width, and Winkler-style score by signal, season, and lead-time bucket against the current pooled-radius method.
 
 Until that experiment is implemented and evaluated, describe emitted bounds as pooled empirical planning bands, not lead-time-calibrated intervals. Do not use the diagnostic buckets as evidence that the current bounds adapt to forecast horizon.
+
+
+## Verification update — 2026-12-14 exact PR head
+
+The branch head before this documentation update was
+`6f523bd226f0d41faa9f5fe8344459ca37165070`. Its PR-triggered GitHub Actions
+checks completed **7/7 successfully**:
+
+- Python unit tests: **1,737 passed, 4 skipped, 155 warnings, 589 subtests
+  passed** in 113.45 seconds.
+- Dependency audit, RO simulation, Windows telemetry gateway, container web
+  smoke, Page05 responsive layout, and the existing Nan'ao regression check:
+  all successful. Nan'ao remains regression-only.
+
+The branch is **132 commits ahead / 2 behind** `main` at
+`69750ef89531aa9ae3e61e41e9320b0813313616`. The two main-only commits are
+the README restructuring; the current PR comparison reports no overlapping
+README file in the feature diff. The PR remains Draft and unmerged.
+
+The latest inspected OPSD artifacts are **not** from this PR head. Run
+`49067768661` evaluated code HEAD
+`74e81d39f87d7afbfd8a8f0470d39b8ef067435e`; its AT and DE_LU jobs succeeded
+and its artifacts were independently downloaded and SHA-256 checked. No
+push-triggered OPSD run was returned for `6f523bd`, so its regional backtest
+must be rerun before the exact-head public-data evidence gate can be considered
+current. The new documentation commit is intended to trigger the path-filtered
+OPSD workflow again; its result and artifacts must be inspected separately.
+
+No lead-time-specific interval calibration is implemented yet. The emitted
+bands remain pooled empirical planning bands. The 1–24 / 25–72 / 73+ hour
+buckets are diagnostics only. No probabilistic coverage guarantee, measured-site
+accuracy, dispatch feasibility, or customer savings is claimed.
