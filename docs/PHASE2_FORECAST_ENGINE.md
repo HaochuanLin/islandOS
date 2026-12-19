@@ -307,3 +307,52 @@ No lead-time-specific interval calibration is implemented yet. The emitted
 bands remain pooled empirical planning bands. The 1–24 / 25–72 / 73+ hour
 buckets are diagnostics only. No probabilistic coverage guarantee, measured-site
 accuracy, dispatch feasibility, or customer savings is claimed.
+
+## Verification update — 2026-12-18 exact branch head
+
+The branch head evaluated by the push-triggered OPSD workflow is
+`60836ccbe996b335f46fe6233489e1eef1a5b3d8`. The workflow
+[#50225897892](https://github.com/HaochuanLin/islandOS/actions/runs/50225897892)
+completed successfully: the full Python suite and both regional jobs (AT and
+DE_LU) passed.
+
+- Full Python suite: **1,737 passed, 4 skipped, 155 warnings, 589 subtests
+  passed** in 137.94 seconds (Python 3.11).
+- AT and DE_LU both completed the official OPSD CSV download, contiguous
+  four-signal window selection, rolling-origin evaluation, report validation,
+  and artifact upload.
+- AT artifact ID: `17196415001`, 506,770 bytes; GitHub upload digest
+  `sha256:a8cfc5517cfbe548affa4b9286d8f89e7b3df8c756a13b0551d7e2664ea98780`.
+- DE_LU artifact ID: `17196370502`, 537,696 bytes; GitHub upload digest
+  `sha256:0441d45b561f9b05e62afe6179bec6c0c655d33953ae559e63911830dca742e6`.
+
+Final 168-hour holdout results from this exact run:
+
+| Region | Signal | Selected model | MAE | RMSE | Bias (prediction − actual) | Pooled-band coverage |
+|---|---|---|---:|---:|---:|---:|
+| AT | Load | Seasonal Naive | 916,982 kW | 1,079,270 kW | −736,006 kW | 88.69% |
+| AT | Solar | Seasonal Naive | 15,166.7 kW | 27,640.1 kW | −3,226.19 kW | 87.50% |
+| AT | Wind | Ridge lag-only | 306,998 kW | 371,953 kW | −2,051.96 kW | 100.00% |
+| AT | Price | Seasonal Naive | 0.00444643 EUR/kWh | 0.00519673 EUR/kWh | −0.000732143 EUR/kWh | 100.00% |
+| DE_LU | Load | Seasonal Naive | 4,846,620 kW | 5,487,020 kW | −2,997,040 kW | 100.00% |
+| DE_LU | Solar | Seasonal Naive | 5,117,140 kW | 8,383,390 kW | −5,117,140 kW | 61.31% |
+| DE_LU | Wind | Recent Mean | 9,699,020 kW | 10,792,300 kW | 9,699,020 kW | 97.62% |
+| DE_LU | Price | Ridge lag-only | 0.0143779 EUR/kWh | 0.0176828 EUR/kWh | 0.0142551 EUR/kWh | 94.64% |
+
+Seasonal diagnostics still show material under-coverage: AT wind summer 2015
+16.07%, AT price autumn 2015 68.45%, DE_LU load summer 2019 64.88%, and DE_LU
+price winter 2020 42.26%. These are empirical pooled-band diagnostics on
+public regional aggregates. They are not measured-site performance, calibrated
+probability guarantees, dispatch feasibility, or customer savings.
+
+The PR-triggered checks for this same commit also completed **7/7 successfully**:
+Python unit tests, dependency audit, RO simulation, Windows telemetry gateway,
+container web smoke, Page05 responsive layout, and the existing Nan'ao
+regression check. Nan'ao remains regression-only.
+
+The feature branch remains Draft. No lead-time-specific interval calibration
+has been implemented: the emitted bounds still use one pooled empirical radius
+per signal and forecast run. The next Phase 2 gate is to implement and test
+lead-time-specific calibration using calibration folds only, with minimum
+sample counts and an explicit pooled-radius fallback, then compare coverage,
+mean width, and Winkler-style score against this exact-head baseline.
