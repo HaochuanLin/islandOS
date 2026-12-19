@@ -40,7 +40,57 @@ The holdout is the final contiguous 20% of the supplied history. The model is tr
 - No missing-value imputation, clipping of source observations, or silent unit conversion is performed.
 - Non-negative forecasts are clipped at zero; negative-price signals must be explicitly allowed by omitting them from `non_negative_signals`.
 
-## Forecast-to-planning hand-off
+## Legacy forecast-to-planning compatibility contract
+
+The example below documents the `ForecastBundle` compatibility path in
+`islandos_core/forecast_contract.py`. It is not the return type of the
+canonical site-signal catalog described later in this document.
+
+For new site-forecast work, use one of these canonical entry points:
+
+- `forecast_site_signals(...)` returns a `SiteForecastBundle`; its
+  `planning` field is a validated `PlanningForecast`.
+- `CanonicalForecastRuntime.prepare(...)` accepts a typed
+  `ForecastBundleRequest` and returns the same `PlanningForecast` contract.
+
+The canonical contract is implemented by
+`islandos_core/canonical_runtime.py`. It carries:
+
+- One shared, UTC-normalised target timestamp grid.
+- Read-only point-value, lower-bound, and upper-bound mappings.
+- Explicit units and selected model IDs for each required signal.
+- A bundle digest and per-signal input-history digests.
+- An explicit per-signal data provenance class.
+- Per-signal validation metrics and the exact rolling folds used for model selection.
+- Interval method, nominal level, calibration sample count, and whether calibration folds are disjoint from selection.
+- Limitations inherited from the forecast service.
+
+The adapter rejects missing required signals, unit mismatches, unequal
+horizons, misaligned or non-hourly timestamps, malformed provenance digests,
+non-finite values, and bounds that do not contain the point forecast. The
+caller supplies the exact signal allow-list and expected units; extra signals
+are not silently promoted into a planning request.
+
+Each forecast also carries one explicit data provenance class: `synthetic_demo`,
+`public_historical`, `measured_site`, or `unspecified`. The default is
+`unspecified`; the engine never infers measured-site status from an upload,
+filename, or realistic-looking values. The OPSD evaluator explicitly marks its
+regional history `public_historical`, and the synthetic optimizer demo explicitly
+marks its fixtures `synthetic_demo`. `PlanningForecast` preserves this class per
+signal alongside the history digest, so a later optimizer adapter can retain the
+evidence boundary without guessing.
+
+`islandos_core/forecast_optimizer_adapter.py` currently consumes the older
+`ForecastBundle` type. It does not yet accept `PlanningForecast`, and there
+is no automatic conversion between these two paths. Do not cast one contract
+to the other or manually copy arrays around this boundary. A later integration
+phase must add a typed adapter and test exact timestamp alignment, unit
+semantics, required-signal selection, provenance preservation, physical
+constraints, and service-equivalent economic comparisons. This document does
+not claim that the canonical prediction engine is already connected to the
+physical optimizer.
+
+## Legacy ForecastBundle adapter example
 
 A validated, policy-free hand-off is available in `islandos_core/forecast_contract.py`:
 
@@ -59,7 +109,7 @@ This is a data contract only: it does not choose equipment schedules, optimize c
 
 ## Uncertainty and interpretation
 
-The displayed bounds are a simple empirical planning band: forecast ± the 90th percentile of absolute errors from the chronological holdout. They are not a calibrated probabilistic prediction interval and do not guarantee coverage. Forecast errors may grow with horizon, especially under recursive autoregression; the current band does not model horizon-dependent uncertainty.
+The displayed bounds are descriptive empirical planning bands, not calibrated probability intervals. By default, `PredictionEngine` uses all sampled rolling-origin folds for candidate selection and reuses those same residuals for the band (`shared_selection`). This preserves the established application forecast-selection behavior; adding a Phase 2 calibration experiment must not silently change customer-facing schedules or their economic baselines. For independent evaluation, construct `PredictionEngine(separate_interval_calibration=True)`. When at least four complete folds are available, that mode reserves the later 20% of deterministically sampled folds (at least two) for interval residuals and uses only the earlier folds for candidate selection. The selected model is replayed on those later calibration folds with fold-local expanding histories. With fewer than four sampled folds, it falls back to `shared_selection`. The exact selection and calibration fold indices are carried into the forecast result, bundle digest, and PlanningForecast quality evidence. The OPSD public-history evaluator explicitly opts into disjoint calibration; the default application and optimizer path does not. Disjoint residuals avoid directly ranking candidates with the calibration folds, but they are not split conformal calibration: rolling windows are serially dependent, the data may be non-stationary, and no probabilistic coverage guarantee is claimed. The OPSD evaluator now reports `holdout_interval_diagnostics` against the untouched final chronological holdout and each seasonal holdout. It records observed coverage, the gap from the nominal level, lower/upper misses, mean width, a Winkler-style mean interval score, and lead-time buckets (1–24, 25–72, and 73+ hours where present). The interval score adds a penalty of `2 / (1 - nominal_coverage)` times the distance of an observation outside either bound to the interval width. It therefore exposes the width-versus-miss trade-off; compare it only within the same signal and unit, not across different signals. It remains a descriptive score for the existing empirical bands, not a probability-calibration guarantee. Holdout actuals are used only after the forecast and bounds are fixed. These measurements are independent holdout diagnostics, not proof that the band is calibrated or probabilistic. Forecast errors may grow with horizon; inspect the lead-time buckets rather than assuming a constant-width band is adequate.
 
 A model winning on one supplied history is not proof of future skill. Evaluation must use representative data, compare against baselines, inspect seasonal and stress periods, and repeat across multiple chronological windows. Synthetic data validates software behavior only.
 
@@ -68,17 +118,18 @@ A model winning on one supplied history is not proof of future skill. Evaluation
 - No external weather, market, outage, or calendar covariates yet.
 - No deep learning or large pretrained time-series model.
 - No automatic model deployment or continuous online learning.
-- No dispatch optimizer, forecast-to-optimizer closed loop, or autonomous control in this phase; only the validated data hand-off is defined.
+- No canonical `PlanningForecast`-to-optimizer adapter or forecast-driven closed loop in this phase; the planner contract is defined, but the current physical optimizer adapter still consumes the legacy `ForecastBundle` path.
 - No live telemetry ingestion, equipment command, or autonomous control.
 - No claim of measured customer savings or site accuracy.
 
 ## Next engineering gates
 
-1. Run the OPSD adapter and CLI on a complete, provenance-documented public historical interval; inspect data quality and rolling-origin scores.
-2. Use `evaluate_signal_rolling(...)` to compare the actual built-in persistence, seasonal-naive, and ridge candidates at multiple horizons; review stability across folds before changing automatic promotion.
-3. Add exogenous covariates only where timestamp alignment and availability-at-decision-time are proven.
-4. Integrate the validated planning input with the physical evaluator in the subsequent integration phase, then compare forecast-driven decisions against a transparent baseline.
-5. Promote a model only when it consistently beats transparent baselines on relevant held-out data and stress cases.
+1. Complete and inspect the AT / DE_LU OPSD reports with repeated meteorological-season holdouts; verify source digests, training-prefix digests, common candidate accounting, and non-overlap with the final holdout.
+2. Re-run and inspect AT / DE_LU reports using the disjoint rolling calibration split; compare seasonal and lead-time coverage, interval width, and directional misses. If under-coverage remains, evaluate a lead-specific or regime-aware calibration method on separate data. Do not promote empirical holdout coverage into a probabilistic guarantee.
+3. Review MAE, RMSE, signed bias, and candidate stability by signal, season, and horizon before considering any model-promotion policy. Do not use one annual aggregate score as a substitute for seasonal evidence.
+4. Add exogenous covariates only where timestamp alignment and availability-at-decision-time are proven.
+5. In the subsequent integration phase, add a typed adapter from `PlanningForecast` to the physical evaluator, then compare forecast-driven decisions against a transparent baseline without weakening service constraints.
+6. Promote a model only when it consistently beats transparent baselines on relevant held-out data and stress cases.
 
 
 ## Canonical site signal catalog
@@ -131,11 +182,31 @@ claim that every signal has site-trained or externally validated model skill.
 ### Model evaluation and replacement
 
 `forecast_site_signals` accepts an optional `PredictionEngine`. The default
-engine registers the built-in seasonal-naive, recent-mean, and linear-trend
-candidates, ranks them using rolling-origin replay, and selects the lowest-error
-eligible candidate independently for each signal. A customer or integrator can
+By default the engine registers persistence, 24-hour seasonal-naive, recent-mean,
+and linear-trend candidates. A separate univariate Ridge candidate can be
+registered explicitly for controlled evaluation; it is not enabled in the
+application default path until its comparative evidence is reviewed. The engine
+ranks the candidates that were explicitly registered using rolling-origin replay. A customer or integrator can
 supply a separately configured engine with one or more registered candidates;
 the selected model ID/version and input-history digest remain in each result.
+
+For a requested forecast horizon, model selection must use the same validation
+horizon rather than silently ranking a 168-hour forecast with 24-hour errors.
+The OPSD report therefore sets `backtest_horizon` to the requested forecast
+horizon. When rolling validation is enabled, the same fold cap is passed to
+selection and to the per-horizon diagnostics; the report records the horizon,
+cap, and original fold indices. If the selection horizon is included in
+`rolling_horizons`, the selection folds are a subset of the full diagnostic
+folds. In `disjoint_rolling_folds` mode, selection and interval-calibration
+indices must be disjoint and their union must equal the full diagnostic fold
+set. Selection metrics are recomputed only from selection folds: MAE and bias
+are sample-weighted means, while RMSE is the square root of the
+sample-weighted mean squared fold RMSE. They must not be compared with the
+aggregate metric over all diagnostic folds, because that aggregate also
+contains the reserved calibration folds. In `shared_selection` mode, selection
+and calibration both use the full diagnostic fold set. This keeps model
+selection, residual-based bands, and the reported comparison on one auditable
+evaluation scope without conflating the two fold populations.
 
 ```python
 from islandos_core.forecast_signal_catalog import forecast_site_signals
@@ -147,6 +218,141 @@ bundle = forecast_site_signals(timestamps, history, units, horizon=24, engine=en
 selected = bundle.results["pv_power_kw"].model_id
 ```
 
+The optional canonical `PredictionEngine` candidate is registered as
+`ridge_autoregressive_lag_only` and is intentionally distinct from the
+`ridge_autoregressive` timestamp-aware implementation in the older
+`forecast_engine.py` path. It is enabled explicitly in the OPSD evaluation CLI,
+not in the default application engine. It uses lag features 1, 2, 3 and the configured
+`season_length`, standardises features using only the current training history,
+and fits an L2-regularised least-squares model. Each rolling fold refits from
+that fold's training prefix, then forecasts recursively. The selected candidate
+is refit on the full pre-holdout history for the final forecast. The model does
+not use calendar, weather, market, or other signal covariates; it is univariate.
+Its alpha value is included in the registered model version. Insufficient
+history or an invalid/non-finite output makes the candidate ineligible rather
+than silently repairing its forecast. The legacy and canonical Ridge scores
+must remain separate because their feature sets and evaluation paths differ.
+
+For audit reports, `PredictionEngine.evaluate_candidates_detailed(...)`
+returns both the ranked eligible candidates and an explicit reason for every
+registered candidate excluded by the signal or output contract.
+The existing `evaluate_candidates(...)` method remains a compatibility wrapper
+that returns only the ranked metrics tuple. Public-data reports use the detailed
+form so a candidate cannot disappear from a rolling comparison without an
+explanation.
+
 Candidate registration is a software extension point, not automatic model
 promotion to production. Candidate suitability still depends on representative
 chronological backtests, data quality, and site-specific review.
+
+## Verification protocol — 2026-12-10 rerun
+
+The current PR head has passed its PR-triggered checks, but its most recent inspected AT / DE_LU public-data artifacts predate the current head. A documentation-only push to this file is intentionally used to rerun the path-filtered OPSD workflow against the exact current branch revision; it does not change forecasting code or upgrade the evidence status by itself.
+
+When inspecting that run, keep the following populations separate:
+
+- **Candidate selection folds:** only these folds may determine the selected model and selection metrics.
+- **Interval-calibration folds:** in `disjoint_rolling_folds` mode these must be disjoint from selection folds; they are used to form descriptive empirical bands, not to rank candidates.
+- **Final chronological holdout:** this remains untouched until the forecast and bounds are fixed.
+- **Seasonal holdouts:** each must use only pre-window history for selection and must not overlap the final chronological holdout.
+
+For each region and signal, inspect MAE, RMSE, signed bias, WAPE where defined, lower/upper miss counts, observed coverage, mean interval width, Winkler-style interval score, and the 1–24 / 25–72 / 73+ hour buckets. Record sample counts and exact UTC boundaries beside every metric. Do not compare raw errors across different units or scales; compare candidate metrics only on identical timestamps and horizons. A lower interval score is meaningful only for the same signal, unit, nominal level, and evaluation population.
+
+Do not promote a candidate based on one region, one season, or the final 168-hour window. A promotion decision requires repeated improvement over transparent baselines across relevant seasonal and lead-time holdouts, with signed-error behavior and interval misses reviewed explicitly. If evidence is mixed, retain the simpler baseline and document the uncertainty. OPSD country/control-area aggregates remain public historical evidence, not measured-site validation, and none of these metrics establish customer savings or dispatch feasibility.
+
+## Lead-time interval limitation and next validation gate
+
+The current forecast output uses **one scalar absolute-error radius per signal and forecast run**. In disjoint-calibration mode, absolute residuals from all reserved calibration-fold positions are pooled to estimate that radius, and the same radius is applied to every target timestamp in the requested horizon. The OPSD report's 1–24, 25–72, and 73+ hour buckets are diagnostic slices of the resulting errors; they do **not** mean the emitted forecast bounds are lead-time-specific.
+
+This distinction matters operationally: a wide pooled band can overstate uncertainty at short lead times while still under-covering longer leads, or conceal a seasonal/regime failure behind an acceptable aggregate. The observed seasonal under-coverage in the public regional reports is not repaired by merely reporting lead-time buckets.
+
+A lead-time-aware interval experiment should remain a separate Phase 2 evaluation change and must:
+
+1. Estimate bucket-specific radii using calibration folds only, never final or seasonal holdout actuals.
+2. Define minimum calibration sample counts per bucket and an explicit, reported fallback when a bucket is too sparse (for example, the pooled calibration radius).
+3. Record the radius, sample count, and fallback status per lead-time bucket in the report and forecast quality metadata.
+4. Keep model-selection folds, interval-calibration folds, and untouched evaluation windows disjoint under the existing protocol.
+5. Compare coverage, mean width, and Winkler-style score by signal, season, and lead-time bucket against the current pooled-radius method.
+
+Until that experiment is implemented and evaluated, describe emitted bounds as pooled empirical planning bands, not lead-time-calibrated intervals. Do not use the diagnostic buckets as evidence that the current bounds adapt to forecast horizon.
+
+
+## Verification update — 2026-12-14 exact PR head
+
+The branch head before this documentation update was
+`6f523bd226f0d41faa9f5fe8344459ca37165070`. Its PR-triggered GitHub Actions
+checks completed **7/7 successfully**:
+
+- Python unit tests: **1,737 passed, 4 skipped, 155 warnings, 589 subtests
+  passed** in 113.45 seconds.
+- Dependency audit, RO simulation, Windows telemetry gateway, container web
+  smoke, Page05 responsive layout, and the existing Nan'ao regression check:
+  all successful. Nan'ao remains regression-only.
+
+The branch is **132 commits ahead / 2 behind** `main` at
+`69750ef89531aa9ae3e61e41e9320b0813313616`. The two main-only commits are
+the README restructuring; the current PR comparison reports no overlapping
+README file in the feature diff. The PR remains Draft and unmerged.
+
+The latest inspected OPSD artifacts are **not** from this PR head. Run
+`49067768661` evaluated code HEAD
+`74e81d39f87d7afbfd8a8f0470d39b8ef067435e`; its AT and DE_LU jobs succeeded
+and its artifacts were independently downloaded and SHA-256 checked. No
+push-triggered OPSD run was returned for `6f523bd`, so its regional backtest
+must be rerun before the exact-head public-data evidence gate can be considered
+current. The new documentation commit is intended to trigger the path-filtered
+OPSD workflow again; its result and artifacts must be inspected separately.
+
+No lead-time-specific interval calibration is implemented yet. The emitted
+bands remain pooled empirical planning bands. The 1–24 / 25–72 / 73+ hour
+buckets are diagnostics only. No probabilistic coverage guarantee, measured-site
+accuracy, dispatch feasibility, or customer savings is claimed.
+
+## Verification update — 2026-12-18 exact branch head
+
+The branch head evaluated by the push-triggered OPSD workflow is
+`60836ccbe996b335f46fe6233489e1eef1a5b3d8`. The workflow
+[#50225897892](https://github.com/HaochuanLin/islandOS/actions/runs/50225897892)
+completed successfully: the full Python suite and both regional jobs (AT and
+DE_LU) passed.
+
+- Full Python suite: **1,737 passed, 4 skipped, 155 warnings, 589 subtests
+  passed** in 137.94 seconds (Python 3.11).
+- AT and DE_LU both completed the official OPSD CSV download, contiguous
+  four-signal window selection, rolling-origin evaluation, report validation,
+  and artifact upload.
+- AT artifact ID: `17196415001`, 506,770 bytes; GitHub upload digest
+  `sha256:a8cfc5517cfbe548affa4b9286d8f89e7b3df8c756a13b0551d7e2664ea98780`.
+- DE_LU artifact ID: `17196370502`, 537,696 bytes; GitHub upload digest
+  `sha256:0441d45b561f9b05e62afe6179bec6c0c655d33953ae559e63911830dca742e6`.
+
+Final 168-hour holdout results from this exact run:
+
+| Region | Signal | Selected model | MAE | RMSE | Bias (prediction − actual) | Pooled-band coverage |
+|---|---|---|---:|---:|---:|---:|
+| AT | Load | Seasonal Naive | 916,982 kW | 1,079,270 kW | −736,006 kW | 88.69% |
+| AT | Solar | Seasonal Naive | 15,166.7 kW | 27,640.1 kW | −3,226.19 kW | 87.50% |
+| AT | Wind | Ridge lag-only | 306,998 kW | 371,953 kW | −2,051.96 kW | 100.00% |
+| AT | Price | Seasonal Naive | 0.00444643 EUR/kWh | 0.00519673 EUR/kWh | −0.000732143 EUR/kWh | 100.00% |
+| DE_LU | Load | Seasonal Naive | 4,846,620 kW | 5,487,020 kW | −2,997,040 kW | 100.00% |
+| DE_LU | Solar | Seasonal Naive | 5,117,140 kW | 8,383,390 kW | −5,117,140 kW | 61.31% |
+| DE_LU | Wind | Recent Mean | 9,699,020 kW | 10,792,300 kW | 9,699,020 kW | 97.62% |
+| DE_LU | Price | Ridge lag-only | 0.0143779 EUR/kWh | 0.0176828 EUR/kWh | 0.0142551 EUR/kWh | 94.64% |
+
+Seasonal diagnostics still show material under-coverage: AT wind summer 2015
+16.07%, AT price autumn 2015 68.45%, DE_LU load summer 2019 64.88%, and DE_LU
+price winter 2020 42.26%. These are empirical pooled-band diagnostics on
+public regional aggregates. They are not measured-site performance, calibrated
+probability guarantees, dispatch feasibility, or customer savings.
+
+The PR-triggered checks for this same commit also completed **7/7 successfully**:
+Python unit tests, dependency audit, RO simulation, Windows telemetry gateway,
+container web smoke, Page05 responsive layout, and the existing Nan'ao
+regression check. Nan'ao remains regression-only.
+
+The feature branch remains Draft. No lead-time-specific interval calibration
+has been implemented: the emitted bounds still use one pooled empirical radius
+per signal and forecast run. The next Phase 2 gate is to implement and test
+lead-time-specific calibration using calibration folds only, with minimum
+sample counts and an explicit pooled-radius fallback, then compare coverage,
+mean width, and Winkler-style score against this exact-head baseline.
