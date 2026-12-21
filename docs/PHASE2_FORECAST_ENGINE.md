@@ -356,3 +356,20 @@ per signal and forecast run. The next Phase 2 gate is to implement and test
 lead-time-specific calibration using calibration folds only, with minimum
 sample counts and an explicit pooled-radius fallback, then compare coverage,
 mean width, and Winkler-style score against this exact-head baseline.
+
+
+## Verification update — 2026-12-21 PR checks
+
+The branch revision `58ea7840f437fd1e2e0fd8eaedadbbee29a2b277` has
+**7/7 PR-triggered workflows successful** (workflow-run records queried by
+this exact commit SHA): Python unit tests, dependency audit, RO simulation,
+Windows telemetry gateway, container web smoke, Page05 responsive layout,
+and the existing Nan'ao regression. Nan'ao remains regression-only.
+
+No push-triggered OPSD workflow run was returned for this documentation
+revision. Therefore the AT / DE_LU public-data evidence remains tied to the
+previously verified forecast-code revision `7d091da`; this documentation-only
+commit does not establish a new public-data backtest. The next gate remains a
+same-revision OPSD run followed by inspection of both regional reports and
+artifacts. Lead-time-specific interval calibration is still unimplemented;
+current bounds remain pooled empirical planning bands.
