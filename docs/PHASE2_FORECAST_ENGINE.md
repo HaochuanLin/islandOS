@@ -373,3 +373,34 @@ commit does not establish a new public-data backtest. The next gate remains a
 same-revision OPSD run followed by inspection of both regional reports and
 artifacts. Lead-time-specific interval calibration is still unimplemented;
 current bounds remain pooled empirical planning bands.
+
+
+## Verification update — 2026-12-21 exact-head OPSD run
+
+The push-triggered OPSD workflow for exact branch HEAD
+`f2091df715143f768b1abeecb11f7e91f40484ef` completed successfully:
+[run 50730805066](https://github.com/HaochuanLin/islandOS/actions/runs/50730805066).
+
+- Full Python suite: **1,737 passed, 4 skipped, 155 warnings, 589 subtests passed** in 127.90 seconds (Python 3.11); compileall also passed.
+- AT and DE_LU public backtests both passed their data download, contiguous-window selection, rolling-origin evaluation, report validation, and artifact upload steps.
+- AT artifact ID: `17407698627`, 506,770 bytes; uploaded ZIP digest
+  `c1cae6eb23f8b9b12870c30cbe7046ad4f7b4ad3c9e1d7a4884faa04e814d235`.
+- DE_LU artifact ID: `17408960825`, 537,696 bytes; uploaded ZIP digest
+  `1642e6ce1fa6433f9f6c04bf473ca0dcd2c3fe3c6f8b6dfcbf3f370ec79684e6`.
+
+Final 168-hour holdout results:
+
+| Region | Signal | Selected model | MAE | RMSE | Bias (prediction − actual) | Pooled-band coverage |
+|---|---|---|---:|---:|---:|---:|
+| AT | Load | Seasonal Naive | 916,982 kW | 1,079,270 kW | −736,006 kW | 88.69% |
+| AT | Solar | Seasonal Naive | 15,166.7 kW | 27,640.1 kW | −3,226.19 kW | 87.50% |
+| AT | Wind | Ridge lag-only | 306,998 kW | 371,953 kW | −2,051.96 kW | 100.00% |
+| AT | Price | Seasonal Naive | 0.00444643 EUR/kWh | 0.00519673 EUR/kWh | −0.000732143 EUR/kWh | 100.00% |
+| DE_LU | Load | Seasonal Naive | 4,846,620 kW | 5,487,020 kW | −2,997,040 kW | 100.00% |
+| DE_LU | Solar | Seasonal Naive | 5,117,140 kW | 8,383,390 kW | −5,117,140 kW | 61.31% |
+| DE_LU | Wind | Recent Mean | 9,699,020 kW | 10,792,300 kW | 9,699,020 kW | 97.62% |
+| DE_LU | Price | Ridge lag-only | 0.0143779 EUR/kWh | 0.0176828 EUR/kWh | 0.0142551 EUR/kWh | 94.64% |
+
+Seasonal diagnostics remain uneven: AT wind summer 2015 coverage was 16.07%; AT price autumn 2015 was 68.45%; DE_LU load summer 2019 was 64.88%; and DE_LU price winter 2020 was 42.26%. The workflow reports public historical regional aggregates, with site telemetry and customer savings explicitly false. These results do not establish site accuracy, dispatch feasibility, or customer savings.
+
+The PR-triggered workflows for this same HEAD also completed **7/7 successfully**. The branch remains Draft and unmerged. Emitted bounds remain pooled empirical planning bands; lead-time-specific calibration is not implemented.
