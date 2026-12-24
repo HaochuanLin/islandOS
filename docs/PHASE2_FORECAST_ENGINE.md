@@ -404,3 +404,51 @@ Final 168-hour holdout results:
 Seasonal diagnostics remain uneven: AT wind summer 2015 coverage was 16.07%; AT price autumn 2015 was 68.45%; DE_LU load summer 2019 was 64.88%; and DE_LU price winter 2020 was 42.26%. The workflow reports public historical regional aggregates, with site telemetry and customer savings explicitly false. These results do not establish site accuracy, dispatch feasibility, or customer savings.
 
 The PR-triggered workflows for this same HEAD also completed **7/7 successfully**. The branch remains Draft and unmerged. Emitted bounds remain pooled empirical planning bands; lead-time-specific calibration is not implemented.
+
+
+## Verification update — 2026-12-24 dependency-audit investigation
+
+The latest inspected feature-branch revision is
+`d78cbfbd047200f42a076113953b8b115b289871`. Its PR-triggered checks are
+**6/7 successful**: Python unit tests, RO simulation, Windows telemetry
+gateway, container web smoke, Page05 responsive layout, and the existing
+Nan'ao regression passed. The Python dependency audit failed; Nan'ao remains
+regression-only.
+
+The failed audit run is
+[50973973648](https://github.com/HaochuanLin/islandOS/actions/runs/50973973648).
+Job-level inspection shows:
+- `requirements-deep-learning.txt` audit passed.
+- `requirements-windows-packaging.lock` audit passed.
+- `requirements-ml.lock` audit passed.
+- `requirements-ci.lock` and `requirements-runtime.lock` audits failed.
+- Each failing pip-audit invocation retried three times and consistently
+  reported one known vulnerability; this is not a transient runner failure.
+
+Both affected lockfiles currently pin `pillow==13.0.0`. The upstream reviewed
+advisory [GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+was published on 2026-12-22, marks versions through 13.0.0 affected, and
+currently lists **no patched PyPI version**. The issue is a process-availability
+failure in ImageMath integer division/modulo for the `INT32_MIN / -1` edge
+case. The upstream fix commit is
+[f1d7ae1](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08),
+but a source commit is not a released, auditable wheel.
+
+Do not blindly bump Pillow to an unverified version, silently suppress the
+audit, or describe the vulnerability as fixed. A narrowly scoped temporary
+ignore is only acceptable if CI also has a guard that fails when the advisory
+is withdrawn, a fixed version becomes available, or the Pillow pin changes;
+the ignore and removal must be coupled to the eventual verified upgrade.
+No dependency pins or audit policy were changed in this update.
+
+The same-revision push-triggered OPSD run
+[50973970410](https://github.com/HaochuanLin/islandOS/actions/runs/50973970410)
+completed successfully: Full Python Suite, AT, and DE_LU jobs passed. The
+PR-triggered Python suite reports **1,737 passed, 4 skipped, 155 warnings,
+589 subtests passed**. Thus the current verified gate is OPSD 3/3 and PR
+checks 6/7, with dependency audit as the sole observed PR-check blocker.
+
+This is public historical regional evaluation only. It does not establish
+measured-site accuracy, dispatch feasibility, deployment readiness, or
+customer savings. Lead-time-specific interval calibration remains
+unimplemented; emitted bounds are still pooled empirical planning bands.
