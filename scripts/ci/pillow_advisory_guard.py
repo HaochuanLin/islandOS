@@ -31,6 +31,8 @@ def validate_temporary_exception(advisory: dict, lock_texts: dict[str, str]) -> 
     ]
     if not pillow:
         raise ValueError(f"{ADVISORY_ID} no longer identifies a PyPI Pillow vulnerability")
+    if not any("13.0.0" in item.get("vulnerable_version_range", "") for item in pillow):
+        raise ValueError(f"{ADVISORY_ID} no longer marks the pinned Pillow version as affected")
     if any(item.get("first_patched_version") for item in pillow):
         raise ValueError(f"{ADVISORY_ID} has a published fixed version; upgrade Pillow and remove the ignore")
 

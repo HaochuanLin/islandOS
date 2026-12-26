@@ -17,6 +17,7 @@ def advisory() -> dict:
         "vulnerabilities": [
             {
                 "package": {"ecosystem": "pip", "name": "pillow"},
+                "vulnerable_version_range": "<= 13.0.0",
                 "first_patched_version": None,
             }
         ],
@@ -35,6 +36,12 @@ class PillowAdvisoryGuardTests(unittest.TestCase):
         data = advisory()
         data["withdrawn_at"] = "2026-12-26T00:00:00Z"
         with self.assertRaisesRegex(ValueError, "withdrawn"):
+            validate_temporary_exception(data, lock_texts())
+
+    def test_fails_when_advisory_no_longer_covers_the_pinned_version(self) -> None:
+        data = advisory()
+        data["vulnerabilities"][0]["vulnerable_version_range"] = "< 13.0.0"
+        with self.assertRaisesRegex(ValueError, "no longer marks"):
             validate_temporary_exception(data, lock_texts())
 
     def test_fails_when_fixed_version_is_published(self) -> None:
