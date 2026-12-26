@@ -37,7 +37,7 @@ def validate_temporary_exception(advisory: dict, lock_texts: dict[str, str]) -> 
     for filename in LOCKFILES:
         if filename not in lock_texts:
             raise ValueError(f"Missing lockfile content: {filename}")
-        pins = re.findall(r"(?im)^pillow\\s*==\\s*([^\\s#]+)", lock_texts[filename])
+        pins = re.findall(r"(?im)^pillow\s*==\s*([^\s#]+)", lock_texts[filename])
         if pins != [EXPECTED_PIN]:
             raise ValueError(
                 f"{filename} must contain exactly one pillow=={EXPECTED_PIN} pin "

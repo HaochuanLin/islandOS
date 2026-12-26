@@ -24,7 +24,7 @@ def advisory() -> dict:
 
 
 def lock_texts(pin: str = EXPECTED_PIN) -> dict[str, str]:
-    return {name: f"numpy==2.0\\npillow=={pin}\\n" for name in LOCKFILES}
+    return {name: f"numpy==2.0\npillow=={pin}\n" for name in LOCKFILES}
 
 
 class PillowAdvisoryGuardTests(unittest.TestCase):
@@ -47,7 +47,7 @@ class PillowAdvisoryGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must contain exactly one"):
             validate_temporary_exception(advisory(), lock_texts("13.1.0"))
         duplicated = lock_texts()
-        duplicated[LOCKFILES[0]] += "pillow==13.0.0\\n"
+        duplicated[LOCKFILES[0]] += "pillow==13.0.0\n"
         with self.assertRaisesRegex(ValueError, "must contain exactly one"):
             validate_temporary_exception(advisory(), duplicated)
 
