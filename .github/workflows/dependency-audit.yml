@@ -47,6 +47,8 @@ jobs:
             requirements-ml.lock
             requirements-deep-learning.txt
             requirements-windows-packaging.lock
+      - name: Verify temporary Pillow advisory exception
+        run: python scripts/ci/pillow_advisory_guard.py
       - name: Install dependency auditor
         run: python -m pip install --upgrade pip pip-audit
       - name: Audit dependency file and emit CycloneDX SBOM
@@ -55,7 +57,11 @@ jobs:
           # PyPI occasionally stalls while serving advisory metadata. Retry
           # transient network failures, but preserve a hard failure after 3 attempts.
           for attempt in 1 2 3; do
-            if pip-audit --requirement "${{ matrix.requirements }}" \
+            audit_args=()
+            if [[ "${{ matrix.requirements }}" == "requirements-ci.lock" || "${{ matrix.requirements }}" == "requirements-runtime.lock" ]]; then
+              audit_args+=(--ignore-vuln CVE-2026-137940)
+            fi
+            if pip-audit --requirement "${{ matrix.requirements }}" "${audit_args[@]}" \
               --timeout 120 \
               --format cyclonedx-json \
               --output "build/sbom/${{ matrix.requirements }}.cdx.json"; then

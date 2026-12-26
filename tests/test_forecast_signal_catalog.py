@@ -128,4 +128,43 @@ def test_site_forecast_exposes_canonical_planning_contract_to_downstream_service
     )
     assert set(result.planning.values) == {"pv_power_kw", "load_kw"}
     assert result.planning.units["load_kw"] == "kW"
+    assert result.planning.data_provenance == {
+        "load_kw": "unspecified",
+        "pv_power_kw": "unspecified",
+    }
     assert len(result.planning.bundle_sha256) == 64
+
+
+def test_site_forecast_preserves_explicit_per_signal_data_provenance():
+    result = forecast_site_signals(
+        _timestamps(),
+        {"pv_power_kw": _series(offset=10), "load_kw": _series(offset=40)},
+        {"pv_power_kw": "kW", "load_kw": "kW"},
+        6,
+        data_provenance={
+            "pv_power_kw": "public_historical",
+            "load_kw": "measured_site",
+        },
+    )
+
+    assert result.planning.data_provenance == {
+        "load_kw": "measured_site",
+        "pv_power_kw": "public_historical",
+    }
+    with pytest.raises(TypeError):
+        result.planning.data_provenance["load_kw"] = "synthetic_demo"
+
+
+def test_site_forecast_rejects_unknown_or_unsupported_data_provenance():
+    history = {"load_kw": _series()}
+    units = {"load_kw": "kW"}
+    with pytest.raises(ValueError, match="unknown signal IDs"):
+        forecast_site_signals(
+            _timestamps(), history, units, 3,
+            data_provenance={"pv_power_kw": "public_historical"},
+        )
+    with pytest.raises(ValueError, match="unsupported source class"):
+        forecast_site_signals(
+            _timestamps(), history, units, 3,
+            data_provenance={"load_kw": "uploaded_csv"},
+        )
