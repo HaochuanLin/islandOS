@@ -12,6 +12,9 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
+
 ADVISORY_ID = "GHSA-rr9w-vmjp-9cg9"
 ADVISORY_URL = f"https://api.github.com/advisories/{ADVISORY_ID}"
 EXPECTED_PIN = "13.0.0"
@@ -31,7 +34,16 @@ def validate_temporary_exception(advisory: dict, lock_texts: dict[str, str]) -> 
     ]
     if not pillow:
         raise ValueError(f"{ADVISORY_ID} no longer identifies a PyPI Pillow vulnerability")
-    if not any("13.0.0" in item.get("vulnerable_version_range", "") for item in pillow):
+
+    try:
+        pinned_version = Version(EXPECTED_PIN)
+        affected = any(
+            pinned_version in SpecifierSet(item.get("vulnerable_version_range", ""))
+            for item in pillow
+        )
+    except (InvalidSpecifier, InvalidVersion) as exc:
+        raise ValueError(f"Cannot interpret {ADVISORY_ID} affected-version range: {exc}") from exc
+    if not affected:
         raise ValueError(f"{ADVISORY_ID} no longer marks the pinned Pillow version as affected")
     if any(item.get("first_patched_version") for item in pillow):
         raise ValueError(f"{ADVISORY_ID} has a published fixed version; upgrade Pillow and remove the ignore")
