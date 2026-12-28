@@ -12,8 +12,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
+from pip._vendor.packaging.specifiers import InvalidSpecifier, SpecifierSet
+from pip._vendor.packaging.version import InvalidVersion, Version
 
 ADVISORY_ID = "GHSA-rr9w-vmjp-9cg9"
 ADVISORY_URL = f"https://api.github.com/advisories/{ADVISORY_ID}"
