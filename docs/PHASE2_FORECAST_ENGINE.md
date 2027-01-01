@@ -452,3 +452,43 @@ This is public historical regional evaluation only. It does not establish
 measured-site accuracy, dispatch feasibility, deployment readiness, or
 customer savings. Lead-time-specific interval calibration remains
 unimplemented; emitted bounds are still pooled empirical planning bands.
+
+## Lead-time calibration experiment contract — 2027-01-01
+
+The current implementation still emits one pooled empirical absolute-error
+radius per signal and forecast run. The lead-time buckets in holdout reports
+are diagnostic only. The following is the acceptance contract for the next
+Phase 2 experiment; it does not describe functionality already implemented.
+
+- Use the existing disjoint rolling calibration folds only. Candidate-selection
+  folds, calibration folds, final chronological holdout, and seasonal holdouts
+  must remain separated under the existing protocol.
+- Assign calibration residuals by forecast lead (1–24 h, 25–72 h, and
+  73–168 h). Do not mix residuals from different lead buckets when a
+  bucket-specific radius is estimable.
+- For each signal and bucket, sort absolute calibration residuals and select
+  the finite-sample empirical quantile at the configured nominal level using
+  rank `min(n, ceil((n + 1) * nominal_coverage))`. Record the exact convention
+  in report metadata; this is an empirical order statistic, not a conformal
+  guarantee for serially dependent or non-stationary time series.
+- Require at least 24 calibration residuals in a bucket before using its
+  bucket-specific radius. Below that threshold, use the signal-level pooled
+  calibration radius and explicitly report `fallback_used`, the observed
+  bucket sample count, the threshold, and the fallback source.
+- Keep lower bounds physically valid where the signal contract requires
+  non-negative values. Do not silently clip upper bounds or change point
+  forecasts as part of interval calibration.
+- Report, for every signal and lead bucket, sample count, radius, fallback
+  status, empirical coverage, mean width, lower/upper miss counts, and
+  Winkler-style interval score. Compare against the existing pooled-radius
+  baseline on identical timestamps and calibration folds.
+- Add deterministic unit tests for exact quantile ranks, empty/sparse buckets,
+  fallback provenance, bucket boundaries, non-negative lower bounds, and
+  holdout non-leakage. Add OPSD artifact validation for the new schema before
+  treating a regional run as successful evidence.
+
+The 24-sample threshold is a minimum-data guard, not a statistical guarantee.
+If any bucket falls back, the report must make that visible rather than
+presenting the pooled radius as lead-specific calibration. This experiment
+must not change the default application forecast or planning economics until
+the same-head tests and public-history evidence have been reviewed.
