@@ -8,12 +8,27 @@ issue device commands.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
+from numbers import Real
 from types import MappingProxyType
 from typing import Mapping
 
 from .forecast_service import ForecastBundleRequest, ForecastBundleResult, ForecastService
+from .prediction_engine import CandidateMetrics, FORECAST_DATA_PROVENANCE_CLASSES
+
+
+@dataclass(frozen=True)
+class ForecastQualityEvidence:
+    """Per-signal validation and interval evidence preserved for planners."""
+
+    validation_metrics: CandidateMetrics
+    interval_method: str
+    interval_calibration_mode: str
+    interval_confidence_level: float
+    interval_calibration_samples: int
+    selection_fold_indices: tuple[int, ...]
+    calibration_fold_indices: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -28,17 +43,26 @@ class PlanningForecast:
     units: Mapping[str, str]
     model_ids: Mapping[str, str]
     history_digests: Mapping[str, str]
+    data_provenance: Mapping[str, str]
+    quality: Mapping[str, ForecastQualityEvidence]
     limitations: tuple[str, ...]
 
 
 def _utc_grid(result: ForecastBundleResult) -> tuple[datetime, ...]:
-    if not result.target_timestamps:
+    raw_grid = tuple(result.target_timestamps)
+    if not raw_grid:
         raise ValueError("forecast bundle horizon must not be empty")
-    grid = tuple(stamp.astimezone(timezone.utc) for stamp in result.target_timestamps)
-    if any(stamp.tzinfo is None or stamp.utcoffset() is None for stamp in result.target_timestamps):
+    if any(
+        not isinstance(stamp, datetime) or stamp.tzinfo is None or stamp.utcoffset() is None
+        for stamp in raw_grid
+    ):
         raise ValueError("forecast target timestamps must be timezone-aware")
-    if any(right <= left for left, right in zip(grid, grid[1:])):
-        raise ValueError("forecast target timestamps must be strictly increasing")
+    grid = tuple(stamp.astimezone(timezone.utc) for stamp in raw_grid)
+    if any(
+        right - left != timedelta(hours=1)
+        for left, right in zip(grid, grid[1:])
+    ):
+        raise ValueError("forecast target timestamps must be contiguous hourly instants")
     return grid
 
 
@@ -72,6 +96,8 @@ def to_planning_forecast(
     units: dict[str, str] = {}
     models: dict[str, str] = {}
     digests: dict[str, str] = {}
+    provenance: dict[str, str] = {}
+    quality: dict[str, ForecastQualityEvidence] = {}
 
     for signal_id, expected_unit in required_units.items():
         forecast = result.forecasts.get(signal_id)
@@ -85,9 +111,116 @@ def to_planning_forecast(
             raise ValueError(f"forecast horizon length mismatch for {signal_id}")
         if not isinstance(forecast.model_id, str) or not forecast.model_id.strip():
             raise ValueError(f"forecast model ID is missing for {signal_id}")
+        if not isinstance(forecast.model_version, str) or not forecast.model_version.strip():
+            raise ValueError(f"forecast model version is missing for {signal_id}")
+        source_class = forecast.data_provenance
+        if (
+            not isinstance(source_class, str)
+            or source_class not in FORECAST_DATA_PROVENANCE_CLASSES
+        ):
+            raise ValueError(f"invalid data provenance class for {signal_id}")
+        provenance[signal_id] = source_class
         digest = forecast.input_history_sha256
         if not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest):
             raise ValueError(f"invalid input history digest for {signal_id}")
+
+        metrics = forecast.backtest
+        if not isinstance(metrics, CandidateMetrics):
+            raise ValueError(f"forecast validation metrics are missing for {signal_id}")
+        if metrics.model_id != forecast.model_id or metrics.model_version != forecast.model_version:
+            raise ValueError(f"forecast validation model identity does not match for {signal_id}")
+        if (
+            isinstance(metrics.folds, bool) or not isinstance(metrics.folds, int) or metrics.folds < 1
+            or isinstance(metrics.samples, bool) or not isinstance(metrics.samples, int) or metrics.samples < 1
+            or metrics.folds != len(metrics.fold_metrics)
+            or metrics.samples != sum(fold.samples for fold in metrics.fold_metrics)
+        ):
+            raise ValueError(f"forecast validation fold accounting is invalid for {signal_id}")
+        if (
+            isinstance(metrics.mae, bool) or not isinstance(metrics.mae, Real)
+            or isinstance(metrics.rmse, bool) or not isinstance(metrics.rmse, Real)
+            or isinstance(metrics.bias_predicted_minus_actual, bool)
+            or not isinstance(metrics.bias_predicted_minus_actual, Real)
+            or not all(math.isfinite(float(value)) for value in (
+                metrics.mae, metrics.rmse, metrics.bias_predicted_minus_actual
+            ))
+            or metrics.mae < 0 or metrics.rmse < 0
+        ):
+            raise ValueError(f"forecast validation metrics must be finite for {signal_id}")
+        if metrics.wape_percent is not None and (
+            isinstance(metrics.wape_percent, bool)
+            or not isinstance(metrics.wape_percent, Real)
+            or not math.isfinite(float(metrics.wape_percent))
+            or metrics.wape_percent < 0
+        ):
+            raise ValueError(f"forecast validation WAPE must be finite and non-negative for {signal_id}")
+
+        interval_method = forecast.interval_method
+        if not isinstance(interval_method, str) or not interval_method.strip():
+            raise ValueError(f"forecast interval method is missing for {signal_id}")
+        calibration_mode = forecast.interval_calibration_mode
+        if (
+            not isinstance(calibration_mode, str)
+            or calibration_mode not in {
+                "disjoint_rolling_folds", "shared_selection", "shared_selection_fallback"
+            }
+        ):
+            raise ValueError(f"forecast interval calibration mode is invalid for {signal_id}")
+        confidence_level = forecast.confidence_level
+        if (
+            isinstance(confidence_level, bool)
+            or not isinstance(confidence_level, Real)
+            or not math.isfinite(float(confidence_level))
+            or not 0.0 < confidence_level < 1.0
+        ):
+            raise ValueError(f"forecast interval confidence level is invalid for {signal_id}")
+        calibration_samples = forecast.interval_calibration_samples
+        if (
+            isinstance(calibration_samples, bool)
+            or not isinstance(calibration_samples, int)
+            or calibration_samples < 1
+        ):
+            raise ValueError(f"forecast interval calibration sample count is invalid for {signal_id}")
+
+        selection_indices = tuple(forecast.interval_selection_fold_indices) or tuple(
+            fold.fold_index for fold in metrics.fold_metrics
+        )
+        calibration_indices = tuple(forecast.interval_calibration_fold_indices)
+        if not calibration_indices and calibration_mode in {"shared_selection", "shared_selection_fallback"}:
+            calibration_indices = selection_indices
+        for label, indices in (
+            ("selection", selection_indices),
+            ("calibration", calibration_indices),
+        ):
+            if (
+                not indices
+                or any(isinstance(index, bool) or not isinstance(index, int) or index < 1 for index in indices)
+                or tuple(sorted(set(indices))) != indices
+            ):
+                raise ValueError(f"forecast {label} fold indices are invalid for {signal_id}")
+        validation_indices = tuple(fold.fold_index for fold in metrics.fold_metrics)
+        if selection_indices != validation_indices:
+            raise ValueError(f"forecast selection fold indices do not match validation metrics for {signal_id}")
+        if calibration_samples < len(calibration_indices):
+            raise ValueError(f"forecast calibration sample count is inconsistent for {signal_id}")
+        if calibration_mode == "disjoint_rolling_folds":
+            if (
+                len(selection_indices) < 2
+                or len(calibration_indices) < 2
+                or not set(selection_indices).isdisjoint(calibration_indices)
+            ):
+                raise ValueError(f"forecast calibration folds must be disjoint from selection for {signal_id}")
+        elif calibration_indices != selection_indices:
+            raise ValueError(f"shared fallback calibration folds must match selection for {signal_id}")
+        quality[signal_id] = ForecastQualityEvidence(
+            validation_metrics=metrics,
+            interval_method=interval_method,
+            interval_calibration_mode=calibration_mode,
+            interval_confidence_level=float(confidence_level),
+            interval_calibration_samples=calibration_samples,
+            selection_fold_indices=selection_indices,
+            calibration_fold_indices=calibration_indices,
+        )
 
         signal_values, signal_lows, signal_highs = [], [], []
         for index, point in enumerate(forecast.points):
@@ -127,6 +260,8 @@ def to_planning_forecast(
         units=MappingProxyType(units),
         model_ids=MappingProxyType(models),
         history_digests=MappingProxyType(digests),
+        data_provenance=MappingProxyType(provenance),
+        quality=MappingProxyType(quality),
         limitations=tuple(result.limitations),
     )
 

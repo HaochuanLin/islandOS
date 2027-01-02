@@ -48,6 +48,9 @@ def main() -> None:
         history,
         units,
         horizon=8,
+        data_provenance={
+            signal_id: "synthetic_demo" for signal_id in history
+        },
         backtest_horizon=8,
         season_length=24,
     )

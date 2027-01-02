@@ -57,6 +57,10 @@ def test_random_forest_can_be_evaluated_by_existing_chronological_engine():
     )
 
     assert result.model_id == "random_forest_lagged"
+    assert result.interval_calibration_mode == "shared_selection"
+    assert result.interval_selection_fold_indices == (1, 2, 3, 4, 5)
+    assert result.interval_calibration_fold_indices == (1, 2, 3, 4, 5)
+    assert result.backtest.folds == 5
     assert result.backtest.samples == len(values) - 120
     assert len(result.points) == 24
     assert result.input_history_sha256
